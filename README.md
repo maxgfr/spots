@@ -65,9 +65,13 @@ In a secret gist: choose _Secret gist_ instead, with a token whose _Account perm
 **Gists** to _Read and write_. spots looks for a gist holding `spots.json` and creates a secret
 one if there is none. A secret gist is not listed, but anyone who has its link can read it.
 
-Either way, a second device joins by scanning the QR code under _Link a phone_ (the token travels
-encrypted under a one-time code, in the link's fragment, for ten minutes), or by connecting the
-same repository or account.
+Either way, a second device joins by scanning the QR code under _Link a phone_, or by connecting
+the same repository or account. The QR link carries the token in its fragment (never sent to a
+server), encrypted with XChaCha20-Poly1305 under a key derived with Argon2id from the one-time
+8-character code shown beside it, all through [pqbox](https://github.com/maxgfr/pqbox); it stops
+opening in the app after ten minutes. Someone who gets the link without the code would have to
+try up to 31⁸ (about 8.5 × 10¹¹) codes, each costing an Argon2id run with 64 MiB of memory; the
+ten-minute limit is checked by the app, so it does not slow such an offline attempt.
 
 ## Import from Google Maps
 
@@ -86,6 +90,11 @@ bun run test:e2e   # builds, then Playwright in Chromium
 bun run typecheck && bun run lint
 bun run build      # dist/, deployed to GitHub Pages by .github/workflows/pages.yml
 ```
+
+Cryptography comes from [pqbox](https://github.com/maxgfr/pqbox) only: Argon2id and
+XChaCha20-Poly1305 for the QR pairing, SHA-256 and HMAC-SHA-256 for the S3 request signatures
+(the algorithms AWS Signature V4 requires). Its WebAssembly is loaded only when one of those runs,
+and the CSP allows `'wasm-unsafe-eval'` for it (JavaScript `eval` stays blocked).
 
 Bun builds `index.html` (Preact and signals, MapLibre GL); `scripts/build.ts` injects the CSP,
 copies the MapLibre worker and the fonts, and writes a service worker that precaches the app and

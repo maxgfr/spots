@@ -1,8 +1,12 @@
 /**
- * AWS Signature Version 4 for the Authorization header, with WebCrypto only:
- * the request is reduced to a canonical form, hashed into a string to sign,
- * and signed with a key derived from the secret, the day, the region and the
- * service. The secret never leaves the browser, only the signature does.
+ * AWS Signature Version 4 for the Authorization header: the request is reduced
+ * to a canonical form, hashed into a string to sign, and signed with a key
+ * derived from the secret, the day, the region and the service. The secret
+ * never leaves the browser, only the signature does.
+ *
+ * SHA-256 and HMAC-SHA-256 are what the protocol mandates; they come from
+ * pqbox, loaded on first use so that only the S3 backup pulls in its
+ * WebAssembly module.
  */
 
 export interface Credentials {
@@ -25,28 +29,23 @@ export interface SignInput {
 
 const encoder = new TextEncoder();
 
-function bytes(data: string | Uint8Array): Uint8Array<ArrayBuffer> {
-  return typeof data === "string" ? encoder.encode(data) : new Uint8Array(data);
+function bytes(data: string | Uint8Array): Uint8Array {
+  return typeof data === "string" ? encoder.encode(data) : data;
 }
 
-function hex(buf: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+function hex(buf: Uint8Array): string {
+  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Hex SHA-256, as the canonical request and x-amz-content-sha256 want it. */
 export async function sha256Hex(data: string | Uint8Array): Promise<string> {
-  return hex(await crypto.subtle.digest("SHA-256", bytes(data)));
+  const { sha256 } = await import("pqbox");
+  return hex(sha256(bytes(data)));
 }
 
-async function hmac(key: Uint8Array | ArrayBuffer, data: string): Promise<ArrayBuffer> {
-  const k = await crypto.subtle.importKey(
-    "raw",
-    key instanceof ArrayBuffer ? key : bytes(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  return crypto.subtle.sign("HMAC", k, encoder.encode(data));
+async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
+  const { hmacSha256 } = await import("pqbox");
+  return hmacSha256(key, encoder.encode(data));
 }
 
 /** RFC 3986 encoding: everything but A-Z a-z 0-9 - . _ ~ is percent-encoded. */

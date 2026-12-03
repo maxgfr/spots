@@ -5,35 +5,53 @@
  * link, is asked for the code and connects to the same sync. The payload rides in the URL
  * fragment, so it never reaches a server, and it stops working after ten minutes.
  *
- * Payload: base64url of version (1 byte) | salt (16) | iv (12) | AES-GCM ciphertext of the
- * JSON `{ token, exp, target?, backup? }`, under a key derived from the code with PBKDF2-SHA-256.
- * The version byte is authenticated with the ciphertext. `target` is the repository file; without
- * it (every payload made before repositories could sync) the sync is the account's gist.
+ * Payload: base64url of version (1 byte) | salt (16) | pqbox ciphertext of the JSON
+ * `{ token, exp, target?, backup? }`. All the cryptography is pqbox's: the key is derived from
+ * the code and the salt with Argon2id (64 MiB, 3 passes, 1 lane: constants of this version,
+ * never read from the payload), the JSON is encrypted with XChaCha20-Poly1305 (random 192-bit
+ * nonce, inside the pqbox ciphertext), and its additional data is the label
+ * `spots/v<version>/pairing`, which authenticates the version byte. Any other version is refused. The code and the salt come from pqbox's random
+ * generator. `target` is the repository file; without it the sync is the account's gist.
  * `backup` is the repository the computer backs up to by hand (`{ token?, owner, repo, branch,
- * path }`, the token left out when it is the sync's own, to keep the QR code light); payloads
- * made before it was handed over have none, and apps made before then ignore it.
+ * path }`, the token left out when it is the sync's own, to keep the QR code light).
+ *
+ * pqbox (WebAssembly) is imported when a pairing is made or opened, not with the app.
  */
+import type * as Pqbox from "pqbox";
 import { fromBase64Url, toBase64Url } from "../share/share";
 import { cleanPath, parseRepo, type RepoTarget } from "./repo";
 
-export const PAIR_VERSION = 1;
+/** 2: Argon2id and XChaCha20-Poly1305 via pqbox. Version 1 (PBKDF2 and AES-GCM) is refused. */
+export const PAIR_VERSION = 2;
+
+/** Argon2id costs of version 2: pqbox's defaults, 64 MiB, 3 passes, 1 lane. */
+export const PAIR_ARGON2ID = Object.freeze({ mCost: 65536, tCost: 3, pCost: 1 });
+
+/** The additional data of a version's payload: `spots/v<version>/pairing`. */
+export function pairLabel(version: number = PAIR_VERSION): Uint8Array {
+  return new TextEncoder().encode(`spots/v${version}/pairing`);
+}
 
 /** How long a QR code works once shown. */
 export const PAIR_TTL_MS = 10 * 60_000;
 
-/**
- * PBKDF2 rounds, the OWASP figure for SHA-256: about 70 ms on a recent laptop and well under
- * a second on a phone, while every guess at the code costs an attacker as much.
- */
-export const PAIR_ITERATIONS = 600_000;
+let pqboxModule: Promise<typeof Pqbox> | null = null;
+/** pqbox, imported once; a failed import (offline before it was cached) is retried next time. */
+function loadPqbox(): Promise<typeof Pqbox> {
+  pqboxModule ??= import("pqbox").catch((error: unknown) => {
+    pqboxModule = null;
+    throw error;
+  });
+  return pqboxModule;
+}
 
 /** Digits and capitals without 0, O, 1, I and L, so a code reads back without doubt. */
 export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 export const CODE_LENGTH = 8;
 
 const SALT = 16;
-const IV = 12;
-const TAG = 16;
+/** pqbox's AEAD overhead: its 6-byte header, the 24-byte nonce and the 16-byte tag. */
+const AEAD_OVERHEAD = 6 + 24 + 16;
 
 export type PairErrorCode =
   /** The code is not the one shown with the QR, or the payload was altered. */
@@ -131,13 +149,17 @@ export function isCode(input: string): boolean {
   return c.length === CODE_LENGTH && [...c].every((ch) => CODE_ALPHABET.includes(ch));
 }
 
-/** A fresh random code, each character drawn without bias from the alphabet. */
-export function newCode(): string {
+/**
+ * A fresh random code, each character drawn without bias from the alphabet (rejection
+ * sampling) out of 32-byte blocks of pqbox randomness.
+ */
+export async function newCode(): Promise<string> {
+  const { generateKey } = await loadPqbox();
   const n = CODE_ALPHABET.length;
   const limit = 256 - (256 % n);
   let out = "";
   while (out.length < CODE_LENGTH) {
-    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
+    for (const b of generateKey()) {
       if (b < limit && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % n];
     }
   }
@@ -149,21 +171,10 @@ function backupField({ token, owner, repo, branch, path }: PairBackup, syncToken
   return { ...(token === syncToken ? {} : { token }), owner, repo, branch, path };
 }
 
-async function keyFor(code: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(normalizeCode(code)),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
-  return crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PAIR_ITERATIONS },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
+/** The 256-bit key for a code and a salt: Argon2id through pqbox, at version 2's costs. */
+async function keyFor(code: string, salt: Uint8Array): Promise<Uint8Array> {
+  const { passwordDeriveKey } = await loadPqbox();
+  return passwordDeriveKey(normalizeCode(code), salt, { length: 32, ...PAIR_ARGON2ID });
 }
 
 /**
@@ -175,9 +186,9 @@ export async function createPairing(
   now: number,
   base: string,
 ): Promise<{ url: string; code: string; payload: string }> {
-  const code = newCode();
-  const salt = crypto.getRandomValues(new Uint8Array(SALT));
-  const iv = crypto.getRandomValues(new Uint8Array(IV));
+  const { encrypt, passwordGenerateSalt } = await loadPqbox();
+  const code = await newCode();
+  const salt = passwordGenerateSalt();
   const head = new Uint8Array([PAIR_VERSION]);
   const plain = new TextEncoder().encode(
     JSON.stringify({
@@ -187,18 +198,11 @@ export async function createPairing(
       ...(backup ? { backup: backupField(backup, token) } : {}),
     }),
   );
-  const sealed = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: head },
-      await keyFor(code, salt),
-      plain,
-    ),
-  );
-  const bytes = new Uint8Array(1 + SALT + IV + sealed.length);
+  const sealed = encrypt(await keyFor(code, salt), plain, { aad: pairLabel() });
+  const bytes = new Uint8Array(1 + SALT + sealed.length);
   bytes.set(head, 0);
   bytes.set(salt, 1);
-  bytes.set(iv, 1 + SALT);
-  bytes.set(sealed, 1 + SALT + IV);
+  bytes.set(sealed, 1 + SALT);
   const payload = toBase64Url(bytes);
   return { url: `${base.replace(/#.*$/, "")}#pair=${payload}`, code, payload };
 }
@@ -206,21 +210,17 @@ export async function createPairing(
 /** The access a pairing carries, or a `PairError` saying why it cannot be had. */
 export async function openPairing(payload: string, code: string, now: number): Promise<PairAccess> {
   const bytes = fromBase64Url(payload.trim());
-  if (!bytes || bytes.length < 1 + SALT + IV + TAG + 1 || bytes[0] !== PAIR_VERSION) {
+  if (!bytes || bytes.length < 1 + SALT + AEAD_OVERHEAD + 1 || bytes[0] !== PAIR_VERSION) {
     throw new PairError("malformed");
   }
   if (!isCode(code)) throw new PairError("bad-code");
+  const { decrypt } = await loadPqbox();
   const salt = bytes.slice(1, 1 + SALT);
-  const iv = bytes.slice(1 + SALT, 1 + SALT + IV);
-  let plain: ArrayBuffer;
+  let plain: Uint8Array;
   try {
-    plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv, additionalData: bytes.slice(0, 1) },
-      await keyFor(code, salt),
-      bytes.slice(1 + SALT + IV),
-    );
+    plain = decrypt(await keyFor(code, salt), bytes.slice(1 + SALT), { aad: pairLabel() });
   } catch {
-    // A wrong code and an altered payload look the same to AES-GCM.
+    // A wrong code and an altered payload look the same to an AEAD.
     throw new PairError("bad-code");
   }
   let data: unknown;
@@ -238,10 +238,10 @@ export async function openPairing(payload: string, code: string, now: number): P
   if (typeof token !== "string" || !token || typeof exp !== "number") {
     throw new PairError("malformed");
   }
-  // No target: a gist sync, as in every payload made before repositories could sync.
+  // No target: a gist sync.
   const repo = target === undefined ? null : readTarget(target);
   if (target !== undefined && !repo) throw new PairError("malformed");
-  // No backup: the computer has none, or the payload was made before backups were handed over.
+  // No backup: the computer has none.
   const kept = backup === undefined ? null : readBackup(backup, token);
   if (backup !== undefined && !kept) throw new PairError("malformed");
   if (now > exp) throw new PairError("expired");

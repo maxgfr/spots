@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { encrypt, generateKey, passwordDeriveKey, passwordGenerateSalt } from "pqbox";
 import { fromBase64Url, toBase64Url } from "../share/share";
 import {
   CODE_ALPHABET,
@@ -9,46 +10,39 @@ import {
   newCode,
   normalizeCode,
   openPairing,
-  PAIR_ITERATIONS,
+  PAIR_ARGON2ID,
   PAIR_TTL_MS,
   PAIR_VERSION,
   type PairBackup,
   PairError,
   type PairTarget,
+  pairLabel,
   readPairLink,
 } from "./pair";
 
 const BASE = "https://maxgfr.github.io/spots/";
 const NOW = 1_800_000_000_000;
 
-/** A payload sealed by hand, byte for byte as the format says, around any JSON. */
-async function seal(plain: unknown, code: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const head = new Uint8Array([PAIR_VERSION]);
-  const base = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(normalizeCode(code)),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
-  const key = await crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PAIR_ITERATIONS },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt"],
-  );
-  const sealed = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: head },
-      key,
-      new TextEncoder().encode(JSON.stringify(plain)),
-    ),
-  );
-  const bytes = new Uint8Array([...head, ...salt, ...iv, ...sealed]);
-  return toBase64Url(bytes);
+// Every pairing derives an Argon2id key (64 MiB, 3 passes): give the loops below some room.
+setDefaultTimeout(60_000);
+
+/** One salt and its derived key per code, so the loops below derive once per code when sealing. */
+const derived = new Map<string, { salt: Uint8Array; key: Uint8Array }>();
+
+/** A payload sealed by hand with pqbox, byte for byte as the format says, around any JSON. */
+function seal(plain: unknown, code: string, version = PAIR_VERSION): string {
+  let entry = derived.get(code);
+  if (!entry) {
+    const salt = passwordGenerateSalt();
+    entry = { salt, key: passwordDeriveKey(normalizeCode(code), salt, PAIR_ARGON2ID) };
+    derived.set(code, entry);
+  }
+  const { salt, key } = entry;
+  const head = new Uint8Array([version]);
+  const sealed = encrypt(key, new TextEncoder().encode(JSON.stringify(plain)), {
+    aad: pairLabel(version),
+  });
+  return toBase64Url(new Uint8Array([...head, ...salt, ...sealed]));
 }
 
 async function failure(p: Promise<unknown>): Promise<string> {
@@ -62,11 +56,11 @@ async function failure(p: Promise<unknown>): Promise<string> {
 }
 
 describe("pairing codes", () => {
-  test("are drawn from the unambiguous alphabet", () => {
+  test("are drawn from the unambiguous alphabet", async () => {
     expect(CODE_ALPHABET).not.toMatch(/[01OIL]/);
     expect(new Set(CODE_ALPHABET).size).toBe(CODE_ALPHABET.length);
     for (let i = 0; i < 200; i++) {
-      const c = newCode();
+      const c = await newCode();
       expect(c).toHaveLength(CODE_LENGTH);
       expect(isCode(c)).toBe(true);
     }
@@ -115,14 +109,14 @@ describe("pairing", () => {
     expect(await openPairing(payload, code, NOW)).toEqual({ token: "github_pat_secret", target });
   });
 
-  test("a payload made before repositories could sync still opens, as a gist", async () => {
-    const code = newCode();
-    const payload = await seal({ token: "github_pat_old", exp: NOW + PAIR_TTL_MS }, code);
+  test("a payload without a repository opens as a gist", async () => {
+    const code = await newCode();
+    const payload = seal({ token: "github_pat_old", exp: NOW + PAIR_TTL_MS }, code);
     expect(await openPairing(payload, code, NOW)).toEqual({ token: "github_pat_old" });
   });
 
   test("a malformed repository target is refused", async () => {
-    const code = newCode();
+    const code = await newCode();
     const good: PairTarget = {
       kind: "repo",
       owner: "me",
@@ -143,10 +137,10 @@ describe("pairing", () => {
       { ...good, path: "/etc/../spots.json" },
     ];
     for (const target of bad) {
-      const payload = await seal({ token: "t", exp: NOW + PAIR_TTL_MS, target }, code);
+      const payload = seal({ token: "t", exp: NOW + PAIR_TTL_MS, target }, code);
       expect(await failure(openPairing(payload, code, NOW))).toBe("malformed");
     }
-    const payload = await seal({ token: "t", exp: NOW + PAIR_TTL_MS, target: good }, code);
+    const payload = seal({ token: "t", exp: NOW + PAIR_TTL_MS, target: good }, code);
     expect(await openPairing(payload, code, NOW)).toEqual({ token: "t", target: good });
   });
 
@@ -206,8 +200,8 @@ describe("pairing", () => {
     });
   });
 
-  test("a payload made before backups were handed over opens without one", async () => {
-    const code = newCode();
+  test("a payload without a backup opens without one", async () => {
+    const code = await newCode();
     const target: PairTarget = {
       kind: "repo",
       owner: "me",
@@ -215,14 +209,14 @@ describe("pairing", () => {
       branch: "main",
       path: "spots.json",
     };
-    const payload = await seal({ token: "t", exp: NOW + PAIR_TTL_MS, target }, code);
+    const payload = seal({ token: "t", exp: NOW + PAIR_TTL_MS, target }, code);
     const access = await openPairing(payload, code, NOW);
     expect(access).toEqual({ token: "t", target });
     expect("backup" in access).toBe(false);
   });
 
   test("a malformed backup is refused", async () => {
-    const code = newCode();
+    const code = await newCode();
     const good = { token: "b", owner: "me", repo: "notes", branch: "main", path: "spots.json" };
     const bad: unknown[] = [
       null,
@@ -238,10 +232,10 @@ describe("pairing", () => {
       { ...good, path: "/etc/../spots.json" },
     ];
     for (const backup of bad) {
-      const payload = await seal({ token: "t", exp: NOW + PAIR_TTL_MS, backup }, code);
+      const payload = seal({ token: "t", exp: NOW + PAIR_TTL_MS, backup }, code);
       expect(await failure(openPairing(payload, code, NOW))).toBe("malformed");
     }
-    const payload = await seal({ token: "t", exp: NOW + PAIR_TTL_MS, backup: good }, code);
+    const payload = seal({ token: "t", exp: NOW + PAIR_TTL_MS, backup: good }, code);
     expect(await openPairing(payload, code, NOW)).toEqual({ token: "t", backup: good });
   });
 
@@ -279,15 +273,65 @@ describe("pairing", () => {
       b[i] = (b[i] ?? 0) ^ 1;
       return toBase64Url(b);
     };
-    // The version byte, the salt, the iv and the ciphertext.
+    // The version byte, the salt, pqbox's header, the nonce, the ciphertext and the tag.
     expect(await failure(openPairing(flip(0), code, NOW))).toBe("malformed");
-    expect(await failure(openPairing(flip(1), code, NOW))).toBe("bad-code");
-    expect(await failure(openPairing(flip(20), code, NOW))).toBe("bad-code");
-    expect(await failure(openPairing(flip(bytes.length - 1), code, NOW))).toBe("bad-code");
+    for (const i of [1, 16, 17, 21, 22, 30, 50, bytes.length - 1]) {
+      expect(await failure(openPairing(flip(i), code, NOW))).toBe("bad-code");
+    }
     // Cut short, not base64url, or empty.
     expect(await failure(openPairing(payload.slice(0, 30), code, NOW))).toBe("malformed");
     expect(await failure(openPairing("not a payload!", code, NOW))).toBe("malformed");
     expect(await failure(openPairing("", code, NOW))).toBe("malformed");
+  });
+});
+
+describe("pairing format", () => {
+  test("any other version is refused, version 1 (PBKDF2 and AES-GCM) included", async () => {
+    const code = await newCode();
+    for (const version of [0, 1, 3, 255]) {
+      const other = seal({ token: "t", exp: NOW + PAIR_TTL_MS }, code, version);
+      expect(await failure(openPairing(other, code, NOW))).toBe("malformed");
+    }
+  });
+
+  test("the Argon2id costs are version 2's constants, pqbox's defaults", () => {
+    expect(PAIR_ARGON2ID).toEqual({ mCost: 65536, tCost: 3, pCost: 1 });
+  });
+
+  test("the label is spots/v2/pairing, and the version is authenticated", async () => {
+    expect(new TextDecoder().decode(pairLabel())).toBe("spots/v2/pairing");
+    const code = await newCode();
+    const salt = passwordGenerateSalt();
+    // Sealed under another version's label, then given the current version byte.
+    const sealed = encrypt(
+      passwordDeriveKey(code, salt, PAIR_ARGON2ID),
+      new TextEncoder().encode(JSON.stringify({ token: "t", exp: NOW + PAIR_TTL_MS })),
+      { aad: pairLabel(3) },
+    );
+    const payload = toBase64Url(new Uint8Array([PAIR_VERSION, ...salt, ...sealed]));
+    expect(await failure(openPairing(payload, code, NOW))).toBe("bad-code");
+  });
+
+  test("a payload under another key is refused", async () => {
+    const code = await newCode();
+    const salt = passwordGenerateSalt();
+    const sealed = encrypt(
+      generateKey(),
+      new TextEncoder().encode(JSON.stringify({ token: "t", exp: NOW + PAIR_TTL_MS })),
+      { aad: pairLabel() },
+    );
+    const payload = toBase64Url(new Uint8Array([PAIR_VERSION, ...salt, ...sealed]));
+    expect(await failure(openPairing(payload, code, NOW))).toBe("bad-code");
+  });
+
+  test("the plaintext is XChaCha20-Poly1305 under pqbox's header", async () => {
+    const { payload } = await createPairing({ token: "github_pat_secret" }, NOW, BASE);
+    const bytes = fromBase64Url(payload) as Uint8Array;
+    expect(bytes[0]).toBe(PAIR_VERSION);
+    // "PQB", a format version, type 0x31 (AEAD), cipher 0x01 (XChaCha20-Poly1305).
+    expect(new TextDecoder().decode(bytes.slice(17, 20))).toBe("PQB");
+    expect([bytes[21], bytes[22]]).toEqual([0x31, 0x01]);
+    expect(new TextDecoder().decode(bytes)).not.toContain("github_pat_secret");
   });
 });
 

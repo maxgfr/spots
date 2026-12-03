@@ -4,7 +4,8 @@
  * MapLibre worker copied beside it, and a service worker that
  * precaches every file and keeps the map tiles it has seen.
  *
- * Scripts, styles, fonts and images come from the site only. The network is
+ * Scripts, styles, fonts and images come from the site only (WebAssembly may be
+ * compiled, for pqbox's cryptography, but not JavaScript eval). The network is
  * open to https because the map tiles, the geocoder, GitHub and the AI
  * provider the user picks (any https endpoint, or a local server) are reached
  * from the page. The build fails if index.html has an inline script or a
@@ -18,7 +19,8 @@ const ROOT = resolve(import.meta.dir, "..");
 
 export const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' lets pqbox compile its WebAssembly module; JavaScript eval stays blocked.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
   "font-src 'self'",
   "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",

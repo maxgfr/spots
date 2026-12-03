@@ -3,11 +3,12 @@ import { auditHtml, CSP, fontsCss, serviceWorker } from "./build";
 
 describe("build", () => {
   test("the CSP loads code, styles and fonts from the site only", () => {
-    expect(CSP).toContain("script-src 'self'");
+    expect(CSP).toContain("script-src 'self' 'wasm-unsafe-eval';");
     expect(CSP).toContain("style-src 'self'");
     expect(CSP).toContain("font-src 'self'");
     expect(CSP).not.toContain("unsafe-inline");
-    expect(CSP).not.toContain("unsafe-eval");
+    // WebAssembly compilation (pqbox) only: no JavaScript eval.
+    expect(CSP).not.toContain("'unsafe-eval'");
     expect(CSP).toContain("default-src 'none'");
   });
 
