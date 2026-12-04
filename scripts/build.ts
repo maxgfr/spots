@@ -244,6 +244,9 @@ export async function build(opts: BuildOptions = {}): Promise<{ outdir: string; 
     splitting: true,
     target: "browser",
     format: "esm",
+    // llm-connect's optional webslm provider, imported only when that provider is turned on,
+    // which spots does not do; the package is not installed.
+    external: ["webslm", "webslm/*"],
     naming: {
       entry: "[name].[ext]",
       chunk: "assets/[name]-[hash].[ext]",
@@ -255,6 +258,22 @@ export async function build(opts: BuildOptions = {}): Promise<{ outdir: string; 
     for (const log of app.logs) console.error(log);
     fail("app build failed");
   }
+
+  // 1b. The QR pairing's worker (pqbox, Argon2id off the page's thread), beside the page.
+  const pairWorker = await Bun.build({
+    entrypoints: [join(ROOT, "src/sync/pairWorker.ts")],
+    outdir,
+    minify,
+    target: "browser",
+    format: "esm",
+    naming: { entry: "pair-worker.[ext]" },
+    define: { "process.env.NODE_ENV": JSON.stringify(minify ? "production" : "development") },
+  });
+  if (!pairWorker.success) {
+    for (const log of pairWorker.logs) console.error(log);
+    fail("pairing worker build failed");
+  }
+  if (!(await Bun.file(join(outdir, "pair-worker.js")).exists())) fail("pair-worker.js missing");
 
   // 2. Static files, the MapLibre worker (loaded as a module worker from the site) and the fonts.
   await mkdir(join(outdir, "fonts"), { recursive: true });

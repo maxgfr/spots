@@ -5,53 +5,67 @@
  * link, is asked for the code and connects to the same sync. The payload rides in the URL
  * fragment, so it never reaches a server, and it stops working after ten minutes.
  *
- * Payload: base64url of version (1 byte) | salt (16) | pqbox ciphertext of the JSON
- * `{ token, exp, target?, backup? }`. All the cryptography is pqbox's: the key is derived from
- * the code and the salt with Argon2id (64 MiB, 3 passes, 1 lane: constants of this version,
- * never read from the payload), the JSON is encrypted with XChaCha20-Poly1305 (random 192-bit
- * nonce, inside the pqbox ciphertext), and its additional data is the label
- * `spots/v<version>/pairing`, which authenticates the version byte. Any other version is refused. The code and the salt come from pqbox's random
- * generator. `target` is the repository file; without it the sync is the account's gist.
- * `backup` is the repository the computer backs up to by hand (`{ token?, owner, repo, branch,
- * path }`, the token left out when it is the sync's own, to keep the QR code light).
+ * Payload: base64url of the format in pairFormat.ts (version 2: Argon2id and
+ * XChaCha20-Poly1305 via pqbox) around the JSON `{ token, exp, target?, backup? }`. `target` is
+ * the repository file; without it the sync is the account's gist. `backup` is the repository
+ * the computer backs up to by hand (`{ token?, owner, repo, branch, path }`, the token left out
+ * when it is the sync's own, to keep the QR code light).
  *
- * pqbox (WebAssembly) is imported when a pairing is made or opened, not with the app.
+ * The cryptography (pairCrypto.ts) runs in a Web Worker, `pair-worker.js`, so neither pqbox's
+ * WebAssembly nor the Argon2id derivation touch the page's thread; without workers (tests) it
+ * runs inline.
  */
-import type * as Pqbox from "pqbox";
 import { fromBase64Url, toBase64Url } from "../share/share";
+import type { PairCryptoRequest, PairCryptoResponse } from "./pairCrypto";
+import {
+  AEAD_OVERHEAD,
+  CODE_ALPHABET,
+  CODE_LENGTH,
+  normalizeCode,
+  PAIR_SALT_BYTES,
+  PAIR_VERSION,
+} from "./pairFormat";
 import { cleanPath, parseRepo, type RepoTarget } from "./repo";
 
-/** 2: Argon2id and XChaCha20-Poly1305 via pqbox. Version 1 (PBKDF2 and AES-GCM) is refused. */
-export const PAIR_VERSION = 2;
-
-/** Argon2id costs of version 2: pqbox's defaults, 64 MiB, 3 passes, 1 lane. */
-export const PAIR_ARGON2ID = Object.freeze({ mCost: 65536, tCost: 3, pCost: 1 });
-
-/** The additional data of a version's payload: `spots/v<version>/pairing`. */
-export function pairLabel(version: number = PAIR_VERSION): Uint8Array {
-  return new TextEncoder().encode(`spots/v${version}/pairing`);
-}
+export {
+  CODE_ALPHABET,
+  CODE_LENGTH,
+  normalizeCode,
+  PAIR_ARGON2ID,
+  PAIR_VERSION,
+} from "./pairFormat";
 
 /** How long a QR code works once shown. */
 export const PAIR_TTL_MS = 10 * 60_000;
 
-let pqboxModule: Promise<typeof Pqbox> | null = null;
-/** pqbox, imported once; a failed import (offline before it was cached) is retried next time. */
-function loadPqbox(): Promise<typeof Pqbox> {
-  pqboxModule ??= import("pqbox").catch((error: unknown) => {
-    pqboxModule = null;
-    throw error;
+/** The worker's file, beside the page (scripts/build.ts builds it). */
+export const PAIR_WORKER_FILE = "pair-worker.js";
+
+/** Runs one request in a fresh worker, so its 64 MiB go away with it. */
+function inWorker(req: PairCryptoRequest): Promise<PairCryptoResponse> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL(PAIR_WORKER_FILE, document.baseURI), { type: "module" });
+    const done = () => worker.terminate();
+    worker.onmessage = (
+      event: MessageEvent<{ ok: boolean; res?: PairCryptoResponse; error?: string }>,
+    ) => {
+      done();
+      if (event.data.ok && event.data.res) resolve(event.data.res);
+      else reject(new Error(event.data.error ?? "pairing worker failed"));
+    };
+    worker.onerror = (event) => {
+      done();
+      reject(new Error(event.message || "pairing worker failed"));
+    };
+    worker.postMessage(req);
   });
-  return pqboxModule;
 }
 
-/** Digits and capitals without 0, O, 1, I and L, so a code reads back without doubt. */
-export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-export const CODE_LENGTH = 8;
-
-const SALT = 16;
-/** pqbox's AEAD overhead: its 6-byte header, the 24-byte nonce and the 16-byte tag. */
-const AEAD_OVERHEAD = 6 + 24 + 16;
+async function runPairCrypto(req: PairCryptoRequest): Promise<PairCryptoResponse> {
+  if (typeof Worker !== "undefined" && typeof document !== "undefined") return inWorker(req);
+  const { handlePairRequest } = await import("./pairCrypto");
+  return handlePairRequest(req);
+}
 
 export type PairErrorCode =
   /** The code is not the one shown with the QR, or the payload was altered. */
@@ -132,11 +146,6 @@ export function readPairLink(input: string, base: string): string | null {
   return payload ?? null;
 }
 
-/** What the user typed, as a bare code: capitals, no spaces nor dashes. */
-export function normalizeCode(input: string): string {
-  return input.toUpperCase().replace(/[\s-]/g, "");
-}
-
 /** A code as shown, in two groups: `ABCD-EFGH`. */
 export function formatCode(code: string): string {
   const c = normalizeCode(code);
@@ -149,32 +158,9 @@ export function isCode(input: string): boolean {
   return c.length === CODE_LENGTH && [...c].every((ch) => CODE_ALPHABET.includes(ch));
 }
 
-/**
- * A fresh random code, each character drawn without bias from the alphabet (rejection
- * sampling) out of 32-byte blocks of pqbox randomness.
- */
-export async function newCode(): Promise<string> {
-  const { generateKey } = await loadPqbox();
-  const n = CODE_ALPHABET.length;
-  const limit = 256 - (256 % n);
-  let out = "";
-  while (out.length < CODE_LENGTH) {
-    for (const b of generateKey()) {
-      if (b < limit && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % n];
-    }
-  }
-  return out;
-}
-
 /** The backup as the payload carries it: only its fields, the token left out when it is the sync's. */
 function backupField({ token, owner, repo, branch, path }: PairBackup, syncToken: string) {
   return { ...(token === syncToken ? {} : { token }), owner, repo, branch, path };
-}
-
-/** The 256-bit key for a code and a salt: Argon2id through pqbox, at version 2's costs. */
-async function keyFor(code: string, salt: Uint8Array): Promise<Uint8Array> {
-  const { passwordDeriveKey } = await loadPqbox();
-  return passwordDeriveKey(normalizeCode(code), salt, { length: 32, ...PAIR_ARGON2ID });
 }
 
 /**
@@ -186,10 +172,6 @@ export async function createPairing(
   now: number,
   base: string,
 ): Promise<{ url: string; code: string; payload: string }> {
-  const { encrypt, passwordGenerateSalt } = await loadPqbox();
-  const code = await newCode();
-  const salt = passwordGenerateSalt();
-  const head = new Uint8Array([PAIR_VERSION]);
   const plain = new TextEncoder().encode(
     JSON.stringify({
       token,
@@ -198,11 +180,9 @@ export async function createPairing(
       ...(backup ? { backup: backupField(backup, token) } : {}),
     }),
   );
-  const sealed = encrypt(await keyFor(code, salt), plain, { aad: pairLabel() });
-  const bytes = new Uint8Array(1 + SALT + sealed.length);
-  bytes.set(head, 0);
-  bytes.set(salt, 1);
-  bytes.set(sealed, 1 + SALT);
+  const res = await runPairCrypto({ op: "create", plain });
+  if (res.op !== "create") throw new Error("pairing worker answered the wrong request");
+  const { code, bytes } = res;
   const payload = toBase64Url(bytes);
   return { url: `${base.replace(/#.*$/, "")}#pair=${payload}`, code, payload };
 }
@@ -210,19 +190,16 @@ export async function createPairing(
 /** The access a pairing carries, or a `PairError` saying why it cannot be had. */
 export async function openPairing(payload: string, code: string, now: number): Promise<PairAccess> {
   const bytes = fromBase64Url(payload.trim());
-  if (!bytes || bytes.length < 1 + SALT + AEAD_OVERHEAD + 1 || bytes[0] !== PAIR_VERSION) {
+  if (!bytes || bytes.length < 1 + PAIR_SALT_BYTES + AEAD_OVERHEAD + 1) {
     throw new PairError("malformed");
   }
+  // Only version 2 is read; any other version, the PBKDF2 and AES-GCM version 1 included, is refused.
+  if (bytes[0] !== PAIR_VERSION) throw new PairError("malformed");
   if (!isCode(code)) throw new PairError("bad-code");
-  const { decrypt } = await loadPqbox();
-  const salt = bytes.slice(1, 1 + SALT);
-  let plain: Uint8Array;
-  try {
-    plain = decrypt(await keyFor(code, salt), bytes.slice(1 + SALT), { aad: pairLabel() });
-  } catch {
-    // A wrong code and an altered payload look the same to an AEAD.
-    throw new PairError("bad-code");
-  }
+  const res = await runPairCrypto({ op: "open", code: normalizeCode(code), bytes });
+  if (res.op !== "open") throw new Error("pairing worker answered the wrong request");
+  const { plain } = res;
+  if (!plain) throw new PairError("bad-code");
   let data: unknown;
   try {
     data = JSON.parse(new TextDecoder().decode(plain));

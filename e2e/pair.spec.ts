@@ -20,7 +20,10 @@ test("a phone joins the sync by scanning the QR code and typing its code", async
     .poll(() => [...github.gists.values()][0]?.content ?? "")
     .toContain("Le Petit Cambodge");
 
+  // The pairing's cryptography (pqbox, Argon2id) runs in its worker, off the page's thread.
+  const worker = page.waitForEvent("worker", (w) => w.url().endsWith("/pair-worker.js"));
   await page.getByRole("button", { name: "Link a phone" }).click();
+  await worker;
   const qr = page.getByRole("img", { name: "QR code to link a phone" });
   await expect(qr).toBeVisible();
   const url = (await qr.getAttribute("data-url")) ?? "";

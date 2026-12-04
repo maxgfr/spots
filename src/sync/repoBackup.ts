@@ -29,8 +29,10 @@ export interface RepoLink extends RepoTarget {
 type Prefs = Partial<Omit<RepoLink, "token">>;
 
 /**
- * The token encrypted at rest (AES-GCM under a non-extractable key in IndexedDB), the
- * rest beside it: every page of maxgfr.github.io can read this origin's storage.
+ * The token encrypted at rest by llm-connect's secureStorage (XChaCha20-Poly1305 via pqbox,
+ * under a random key kept in IndexedDB), the rest beside it. Every page of maxgfr.github.io
+ * can read this origin's storage, the key included: this keeps the token out of clear text,
+ * not away from script on the origin.
  */
 const vault = secureStorage<Prefs>({
   prefsKey: "spots:github-repo",

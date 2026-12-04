@@ -44,9 +44,11 @@ Your notebook lives in this browser, in IndexedDB. The page talks to:
 | Your AI provider              | What you ask the AI to read                                                               | Only if you set up the AI   |
 
 A strict Content-Security-Policy keeps every script, style and font to the site itself; there is
-no analytics and no tracking. The GitHub token and the AI key stay in this browser, encrypted at
-rest under a non-extractable WebCrypto key (llm-connect's `secureStorage`): every project page of
-maxgfr.github.io shares the same browser storage.
+no analytics and no tracking. The GitHub tokens, the S3 secret key and the AI key stay in this
+browser, encrypted at rest with XChaCha20-Poly1305 via [pqbox](https://github.com/maxgfr/pqbox)
+(llm-connect's `secureStorage`) under a random key kept in IndexedDB. That keeps them out of clear
+text in storage; it does not hide them from script running on this origin, which every project
+page of maxgfr.github.io shares, so the CSP is what guards them against injected code.
 
 ## Sync with GitHub
 
@@ -80,6 +82,34 @@ _Saved_, export, and pick the zip in _Menu → Import & export_. `Saved Places.j
 places) and the CSV of each saved list are read in the browser. A JSON backup of spots imports
 the same way and merges with what you have.
 
+## Cryptography
+
+Every cryptographic operation goes through [pqbox](https://github.com/maxgfr/pqbox) (npm
+`pqbox`), following its
+[integration guide](https://github.com/maxgfr/pqbox/blob/main/docs/INTEGRATION.md). Its
+WebAssembly loads only when a feature needs it, and the CSP allows `'wasm-unsafe-eval'` for it
+(JavaScript `eval` stays blocked).
+- **QR pairing** (`src/sync/pairFormat.ts`, `pairCrypto.ts`): format version 2, `version ‖ salt
+  (16) ‖ pqbox ciphertext`. The key is Argon2id of the one-time code and the salt (64 MiB,
+  3 passes, 1 lane, 32 bytes: constants of version 2, never read from a payload), the cipher
+  XChaCha20-Poly1305, the additional data `ctx("spots/v2/pairing", salt)`. The code and the salt
+  come from pqbox's random generator. Any other version is refused. It runs in a Web Worker
+  (`pair-worker.js`), off the page's thread.
+- **Stored secrets** (GitHub tokens, S3 secret key, AI key): llm-connect's `secureStorage`,
+  XChaCha20-Poly1305 via pqbox under a random key in IndexedDB (labels and format in
+  [llm-connect's README](https://github.com/maxgfr/llm-models/tree/main/packages/llm-connect#cryptography)).
+- Labels (`<app>/v<N>/<purpose>`) and the `ctx` encoding live in `src/crypto/pqbox.ts`.
+
+What stays outside pqbox's conventions:
+- **AWS Signature V4** (S3 backup): SHA-256 and HMAC-SHA-256 as the protocol requires, computed by
+  pqbox but without a spots label, because AWS fixes their inputs. The secret key never leaves the
+  browser, only the signature.
+- **TLS** to GitHub, S3, the map, the geocoders and the AI provider: the browser's.
+- **GitHub and provider authentication**: tokens and API keys sent as those APIs require.
+- Not cryptographic: record ids from `crypto.randomUUID()`, the build's SHA-256 of its files for
+  the service worker's cache version, and shared list links, which are compressed, not encrypted:
+  whoever has a link can read the list.
+
 ## Develop
 
 ```bash
@@ -90,11 +120,6 @@ bun run test:e2e   # builds, then Playwright in Chromium
 bun run typecheck && bun run lint
 bun run build      # dist/, deployed to GitHub Pages by .github/workflows/pages.yml
 ```
-
-Cryptography comes from [pqbox](https://github.com/maxgfr/pqbox) only: Argon2id and
-XChaCha20-Poly1305 for the QR pairing, SHA-256 and HMAC-SHA-256 for the S3 request signatures
-(the algorithms AWS Signature V4 requires). Its WebAssembly is loaded only when one of those runs,
-and the CSP allows `'wasm-unsafe-eval'` for it (JavaScript `eval` stays blocked).
 
 Bun builds `index.html` (Preact and signals, MapLibre GL); `scripts/build.ts` injects the CSP,
 copies the MapLibre worker and the fonts, and writes a service worker that precaches the app and

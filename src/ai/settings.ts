@@ -1,7 +1,8 @@
 /**
  * Bring-your-own-model settings, from llm-connect: the provider and model from
  * the llm-models catalog (built live, models.json as the offline fallback),
- * the key encrypted at rest under a non-extractable WebCrypto key, a free
+ * the key encrypted at rest (XChaCha20-Poly1305 via pqbox, in llm-connect's
+ * secureStorage), a free
  * connection test. Nothing here calls a model: that code (the AI SDK, the
  * schemas) loads only when the AI is used, from ./run.
  */

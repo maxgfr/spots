@@ -6,8 +6,10 @@
  *
  * SHA-256 and HMAC-SHA-256 are what the protocol mandates; they come from
  * pqbox, loaded on first use so that only the S3 backup pulls in its
- * WebAssembly module.
+ * WebAssembly module. The protocol fixes their inputs, so they carry no
+ * spots label (a documented exception to pqbox's integration guide).
  */
+import { loadPqbox } from "../crypto/pqbox";
 
 export interface Credentials {
   accessKeyId: string;
@@ -39,12 +41,12 @@ function hex(buf: Uint8Array): string {
 
 /** Hex SHA-256, as the canonical request and x-amz-content-sha256 want it. */
 export async function sha256Hex(data: string | Uint8Array): Promise<string> {
-  const { sha256 } = await import("pqbox");
+  const { sha256 } = await loadPqbox();
   return hex(sha256(bytes(data)));
 }
 
 async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
-  const { hmacSha256 } = await import("pqbox");
+  const { hmacSha256 } = await loadPqbox();
   return hmacSha256(key, encoder.encode(data));
 }
 
