@@ -17,6 +17,7 @@ Anyone who lands on the GitHub Pages site and wants to keep the places they care
 ## Product Purpose
 
 A personal map notebook of places, in the spirit of Mapstr, that lives entirely in the browser. Success means four moments are fast:
+
 1. **Pin on the go**: on mobile, pin a place in a few seconds, by search, by pressing the map, by pasting a maps link, or by describing it to the AI.
 2. **"Where should I go near here?"**: find your own places around you, filtered by tag or list.
 3. **Plan a trip**: build a list for a city at a desk, then share it as a link.
