@@ -5,6 +5,7 @@ shops, sights, a friend's tip: each one becomes a label on your map, in the colo
 No account, no server, no API key.
 
 **[Open spots → maxgfr.github.io/spots](https://maxgfr.github.io/spots/)**
+
 - **Pin in seconds.** Search a place, paste a Google Maps, Apple Maps or OpenStreetMap link (or
   bare coordinates), press and hold the map, or pin where you stand. A found restaurant lands in
   your Food tag on its own.
@@ -53,6 +54,7 @@ page of maxgfr.github.io shares, so the CSP is what guards them against injected
 ## Sync with GitHub
 
 In a private repository (recommended):
+
 1. [Create a private repository](https://github.com/new?name=spots-data&visibility=private).
 2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new); under
    _Repository access_, pick only that repository, and set **Contents** to _Read and write_.
@@ -89,6 +91,7 @@ Every cryptographic operation goes through [pqbox](https://github.com/maxgfr/pqb
 [integration guide](https://github.com/maxgfr/pqbox/blob/main/docs/INTEGRATION.md). Its
 WebAssembly loads only when a feature needs it, and the CSP allows `'wasm-unsafe-eval'` for it
 (JavaScript `eval` stays blocked).
+
 - **QR pairing** (`src/sync/pairFormat.ts`, `pairCrypto.ts`): format version 2, `version ‖ salt
   (16) ‖ pqbox ciphertext`. The key is Argon2id of the one-time code and the salt (64 MiB,
   3 passes, 1 lane, 32 bytes: constants of version 2, never read from a payload), the cipher
@@ -101,6 +104,7 @@ WebAssembly loads only when a feature needs it, and the CSP allows `'wasm-unsafe
 - Labels (`<app>/v<N>/<purpose>`) and the `ctx` encoding live in `src/crypto/pqbox.ts`.
 
 What stays outside pqbox's conventions:
+
 - **AWS Signature V4** (S3 backup): SHA-256 and HMAC-SHA-256 as the protocol requires, computed by
   pqbox but without a spots label, because AWS fixes their inputs. The secret key never leaves the
   browser, only the signature.
