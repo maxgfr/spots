@@ -93,3 +93,9 @@ describe("enrichPatch", () => {
     expect(enrichPatch(place(), incoming({ state: "favorite", source: "google" }))).toEqual({});
   });
 });
+
+test("a place already there joins the list it is imported in, and keeps its own", () => {
+  const mine = place({ listIds: ["l1"] });
+  expect(enrichPatch(mine, incoming({ listIds: ["l2"] }))).toEqual({ listIds: ["l1", "l2"] });
+  expect(enrichPatch(mine, incoming({ listIds: ["l1"] }))).toEqual({});
+});

@@ -168,6 +168,12 @@ describe("encodeShare / decodeShare", () => {
     const decoded = await decodeShare(await encodeRaw({ ...payload, places: many }));
     expect(decoded?.places).toHaveLength(MAX_SHARE_PLACES);
   });
+
+  test("says how many places it left out", async () => {
+    const many = Array.from({ length: MAX_SHARE_PLACES + 5 }, () => payload.places[1]);
+    const decoded = await decodeShare(await encodeRaw({ ...payload, places: many }));
+    expect(decoded).toHaveProperty("omitted", 5);
+  });
 });
 
 describe("buildSharePayload", () => {

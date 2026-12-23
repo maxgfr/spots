@@ -230,6 +230,19 @@ describe("normalizeDoc", () => {
     expect(doc?.lists).toEqual({});
   });
 
+  test("empties the deleted records an earlier version kept whole", () => {
+    const whole = docOf(place("x", 20, { deletedAt: 10, note: "Door code", rating: 4 }));
+    const text = JSON.stringify(whole);
+    const read = normalizeDoc(JSON.parse(text)) as Doc;
+    expect(JSON.stringify(read)).not.toMatch(/Door code|Place x|48\.87|rating/);
+    expect(read.places.x?.deletedAt).toBe(10);
+    // The emptied record wins over the whole one, whoever holds it, and does not move any more.
+    expect(merge(whole, read)).toEqual(read);
+    expect(merge(read, whole)).toEqual(read);
+    expect(normalizeDoc(JSON.parse(JSON.stringify(read)))).toEqual(read);
+    expect(normalizeDoc(JSON.parse(text))).toEqual(read);
+  });
+
   test("uses the key when the id is missing", () => {
     const doc = normalizeDoc({ lists: { l1: { name: "Paris" } } });
     expect(doc?.lists.l1?.id).toBe("l1");

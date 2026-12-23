@@ -142,6 +142,8 @@ export interface Draft {
   source: PlaceSource;
   /** Still looking up the address of a point pressed on the map. */
   resolving?: boolean;
+  /** Tells one place being pinned from the next: each has a form of its own. */
+  key?: number;
 }
 
 export const draft = signal<Draft | null>(null);
@@ -149,8 +151,10 @@ export const draft = signal<Draft | null>(null);
 /** An edit left without saving, that its toast can reopen. */
 export const leftEdit = signal<{ id: string; form: Draft } | null>(null);
 
+let draftSeq = 0;
+
 export function startDraft(d: Draft): void {
-  draft.value = d;
+  draft.value = { ...d, key: ++draftSeq };
   go({ name: "new" });
 }
 

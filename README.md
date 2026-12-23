@@ -64,6 +64,8 @@ In a private repository (recommended):
 
 The notebook is `spots.json` on the default branch, and every sync that changes it is a commit.
 spots refuses a public repository, and never overwrites a `spots.json` that is not a notebook.
+If the repository (or the gist) becomes public later, the sync stops, says so, and sends nothing
+more until you make it private or agree to go on.
 
 In a secret gist: choose _Secret gist_ instead, with a token whose _Account permissions_ set
 **Gists** to _Read and write_. spots looks for a gist holding `spots.json` and creates a secret

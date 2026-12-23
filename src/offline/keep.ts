@@ -82,6 +82,13 @@ export type KeepResult =
   | { ok: true; total: number; failed: number }
   | { ok: false; reason: "too-big" | "no-worker" | "no-source" };
 
+/** What came of it, as the person must hear it: "kept" only when it is there offline. */
+export function keepOutcome(total: number, failed: number): "kept" | "few" | "holes" | "failed" {
+  if (failed === 0) return "kept";
+  if (failed >= total) return "failed";
+  return failed <= total / 10 ? "few" : "holes";
+}
+
 /** Stores the visible area's tiles for offline use, reporting progress as it goes. */
 export async function keepArea(
   map: MLMap,

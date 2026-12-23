@@ -214,6 +214,59 @@ describe("syncRepoFile", () => {
     expect(repo.text).toBe('{"hello":"world"}\n');
   });
 
+  test("never takes another program's file for an empty notebook", async () => {
+    for (const file of [
+      '{"version":1,"name":"something else"}',
+      '{"version":1,"tags":["a","b"]}',
+      '{"places":{"home":{"name":"Home"}},"theme":"dark"}',
+      '{"app":"other","doc":{"version":1}}',
+    ]) {
+      const { puts, repo } = fakeRepo({ file });
+      const err = await syncRepoFile("t", target, memory(docWith("a")), NOW).catch((e) => e);
+      expect((err as GitHubError).code).toBe("not-a-backup");
+      expect(puts).toHaveLength(0);
+      expect(repo.text).toBe(file);
+    }
+  });
+
+  test("reads a bare notebook, as an earlier file may hold", async () => {
+    const { repo } = fakeRepo({ file: JSON.stringify(docWith("b")) });
+    await syncRepoFile("t", target, memory(docWith("a")), NOW);
+    expect(names(repo.text)).toEqual(["a", "b"]);
+  });
+
+  test("a repository made public since gets nothing more, unless agreed", async () => {
+    const { puts } = fakeRepo({ file: serialize(docWith("b")), isPrivate: false });
+    const nb = memory(docWith("a"));
+    const err = await syncRepoFile("t", target, nb, NOW).catch((e) => e);
+    expect((err as GitHubError).code).toBe("public-repo");
+    expect(puts).toHaveLength(0);
+    // What the other devices sent before still comes in.
+    expect(names(serialize(nb.value))).toEqual(["a", "b"]);
+    await syncRepoFile("t", { ...target, publicOk: true }, nb, NOW);
+    expect(puts).toHaveLength(1);
+  });
+
+  test("writes nothing once the person disconnected", async () => {
+    const { puts } = fakeRepo({ file: serialize(docWith("b")) });
+    let asked = 0;
+    const nb = { ...memory(docWith("a")), linked: () => ++asked < 2 };
+    await syncRepoFile("t", target, nb, NOW);
+    expect(puts).toHaveLength(0);
+  });
+
+  test("clears what an earlier version left of deleted places, once", async () => {
+    const old = docWith("a", "gone");
+    Object.assign(old.places.gone ?? {}, { deletedAt: 1, note: "Door code" });
+    const { puts, repo } = fakeRepo({ file: serialize(old) });
+    const nb = memory(docWith("a"));
+    await syncRepoFile("t", target, nb, NOW);
+    expect(repo.text).not.toContain("Door code");
+    expect(parseRemote(repo.text)?.places.gone?.deletedAt).toBe(1);
+    await syncRepoFile("t", target, nb, NOW);
+    expect(puts).toHaveLength(1);
+  });
+
   test("an empty file is filled with the sha it has", async () => {
     const { puts, repo } = fakeRepo({ file: "" });
     await syncRepoFile("t", target, memory(docWith("a")), NOW);

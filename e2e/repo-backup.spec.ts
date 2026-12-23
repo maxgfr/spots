@@ -6,10 +6,11 @@ test.beforeEach(async ({ page }) => {
   await english(page);
 });
 
-/** One repository, tester/notes, served by a Contents API in memory that checks every sha. */
+/** One repository, tester/notes (private until `state` says otherwise), served by a Contents API in memory that checks every sha. */
 function fakeRepo() {
   const files = new Map<string, { content: string; sha: string }>();
   const commits: { message: string; sha?: string }[] = [];
+  const state = { private: true };
   let seq = 0;
   const attach = async (target: Page | BrowserContext) => {
     await target.route("https://api.github.com/**", async (route) => {
@@ -22,7 +23,9 @@ function fakeRepo() {
       const method = req.method();
       if (path === "/user") return route.fulfill({ json: { login: "tester" } });
       if (path === "/repos/tester/notes" && method === "GET") {
-        return route.fulfill({ json: { default_branch: "main", permissions: { push: true } } });
+        return route.fulfill({
+          json: { default_branch: "main", private: state.private, permissions: { push: true } },
+        });
       }
       const name = path.match(/^\/repos\/tester\/notes\/contents\/(.+)$/)?.[1];
       if (!name) return route.fulfill({ status: 404, json: { message: "Not Found" } });
@@ -43,7 +46,7 @@ function fakeRepo() {
       return route.fulfill({ json: { type: "file", sha: file.sha, encoding: "base64", content } });
     });
   };
-  return { files, commits, attach };
+  return { files, commits, state, attach };
 }
 
 async function setUp(page: Page) {
@@ -116,4 +119,57 @@ test("a repository that is not one, or a refused token, says so", async ({ page 
   await page.getByRole("button", { name: "Save to GitHub" }).click();
   await expect(page.getByRole("alert")).toContainText("GitHub refused this token");
   expect(github.commits).toHaveLength(0);
+});
+
+test("a public repository gets nothing until the person agrees to a public backup", async ({
+  page,
+}) => {
+  const github = fakeRepo();
+  github.state.private = false;
+  await github.attach(page);
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await page.goto("./#/import");
+  await page.getByText("Back up to a GitHub repository").click();
+  await page.getByLabel("Token").fill("good-token");
+  await page.getByLabel("Repository").fill("tester/notes");
+  await page.getByRole("button", { name: "Save to GitHub" }).click();
+  await expect(page.getByRole("alert")).toContainText("This repository is public");
+  expect(github.commits).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Back up there anyway" }).click();
+  await expect(page.getByText("Public repository: anyone can read this backup.")).toBeVisible();
+  expect(github.files.get("spots.json")?.content).toContain("Le Petit Cambodge");
+  // Agreed once, remembered with the repository.
+  await page.reload();
+  await page.getByRole("button", { name: "Export to GitHub" }).click();
+  await expect.poll(() => github.commits.length).toBe(2);
+});
+
+test("a backup repository made public since says so before the next export", async ({ page }) => {
+  const github = fakeRepo();
+  await github.attach(page);
+  await page.goto("./");
+  await setUp(page);
+  expect(github.commits).toHaveLength(1);
+  github.state.private = false;
+  await page.getByRole("button", { name: "Export to GitHub" }).click();
+  await expect(page.getByRole("alert")).toContainText("This repository is public");
+  expect(github.commits).toHaveLength(1);
+  await page.getByRole("button", { name: "Back up there anyway" }).click();
+  await expect.poll(() => github.commits.length).toBe(2);
+});
+
+test("another program's file is not taken for an empty backup", async ({ page }) => {
+  const github = fakeRepo();
+  const theirs = '{"version":1,"name":"something else","settings":{"dark":true}}';
+  github.files.set("spots.json", { content: theirs, sha: "sha0" });
+  await github.attach(page);
+  await page.goto("./#/import");
+  await page.getByText("Back up to a GitHub repository").click();
+  await page.getByLabel("Token").fill("good-token");
+  await page.getByLabel("Repository").fill("tester/notes");
+  await page.getByRole("button", { name: "Save to GitHub" }).click();
+  await expect(page.getByRole("alert")).toContainText("not a spots backup");
+  expect(github.files.get("spots.json")?.content).toBe(theirs);
 });

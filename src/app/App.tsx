@@ -7,6 +7,7 @@ import { reverse } from "../geo/geocode";
 import { l, tr } from "../i18n";
 import { MapView, mapCenter, sheetInset, showPoint } from "../map/MapView";
 import { storageError, tags } from "../store/store";
+import { syncPaused } from "../sync/sync";
 import { INKS } from "../ui/colors";
 import { Icon, TagGlyph } from "../ui/icons";
 import { inkStyle, Toasts, toast } from "../ui/ui";
@@ -264,6 +265,22 @@ export function App() {
   // On a wide screen the controls clear the map attribution in the corner.
   const floatBottom = wide ? 40 : sheetInset.value.bottom + 14;
   const hideFloat = !wide && sheetInset.value.bottom > window.innerHeight * 0.6;
+
+  // The sync stopped by itself: said wherever the person is, not only on its own screen.
+  const paused = syncPaused.value;
+  useEffect(() => {
+    if (!paused || route.peek().name === "sync") return;
+    toast(
+      tr(
+        l(
+          "Sync is paused: your places are in a public place on GitHub",
+          "Sync en pause : tes lieux sont à un endroit public sur GitHub",
+        ),
+      ),
+      { label: tr(l("See", "Voir")), run: () => go({ name: "sync" }) },
+      15_000,
+    );
+  }, [paused]);
 
   return (
     <div class="app" data-sheet={wide ? "side" : currentSnap.value}>

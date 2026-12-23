@@ -3,7 +3,8 @@
  * merge round, and the round trip to one JSON file in a private GitHub repository. Kept apart
  * from the sync loop so it runs without the browser's storage.
  */
-import { merge, normalizeDoc, purgeTombstones, sameDoc } from "../store/merge";
+import { parseOwnFile } from "../import/backup";
+import { holdsDeleted, merge, purgeTombstones, sameDoc } from "../store/merge";
 import type { Doc } from "../store/model";
 import { GitHubError, whoami } from "./github";
 import { cleanPath, type RepoRef, type RepoTarget, readFile, repoInfo, writeFile } from "./repo";
@@ -17,6 +18,8 @@ export interface RepoSyncLink extends RepoTarget {
   kind: "repo";
   token: string;
   login: string;
+  /** The person agreed that anyone can read the notebook there. */
+  publicOk?: boolean;
 }
 
 export function serialize(d: Doc): string {
@@ -25,13 +28,7 @@ export function serialize(d: Doc): string {
 
 /** The notebook in a sync file (or a backup, or a bare Doc); null when the text is none of them. */
 export function parseRemote(text: string | null): Doc | null {
-  if (!text) return null;
-  try {
-    const raw = JSON.parse(text);
-    return normalizeDoc(raw && typeof raw === "object" && "doc" in raw ? raw.doc : raw);
-  } catch {
-    return null;
-  }
+  return text ? parseOwnFile(text) : null;
 }
 
 /**
@@ -46,14 +43,22 @@ export function remoteNotebook(text: string | null | undefined): Doc | null {
   return remote;
 }
 
+/** Whether a file `remoteNotebook` could read still holds what was deleted: one write clears it. */
+function keepsDeleted(text: string | null | undefined): boolean {
+  if (!text?.trim()) return false;
+  const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+  return holdsDeleted("doc" in raw ? raw.doc : raw);
+}
+
 /** One merge round: what both sides should hold, and whether the remote side needs it. */
 export function reconcile(
   local: Doc,
-  remote: Doc | null,
+  text: string | null | undefined,
   now: number,
 ): { merged: Doc; push: boolean } {
+  const remote = remoteNotebook(text);
   const merged = purgeTombstones(remote ? merge(local, remote) : local, now);
-  return { merged, push: !remote || !sameDoc(merged, remote) };
+  return { merged, push: !remote || !sameDoc(merged, remote) || keepsDeleted(text) };
 }
 
 /** The notebook on this device, as a sync reads and replaces it. */
@@ -61,6 +66,8 @@ export interface Notebook {
   get(): Doc;
   /** Keeps `merged`, computed from `base` (left alone if the notebook changed meanwhile). */
   set(merged: Doc, base: Doc): void;
+  /** False once the person disconnected: nothing may be written any more. */
+  linked?(): boolean;
 }
 
 function isConflict(err: unknown): boolean {
@@ -70,21 +77,26 @@ function isConflict(err: unknown): boolean {
 /**
  * One sync through the repository file: read it, merge, and commit the result only when it
  * differs. A file committed meanwhile from another device is read again and merged anew, up to
- * `REPO_SYNC_TRIES` times. A file that is not a spots notebook is never overwritten.
+ * `REPO_SYNC_TRIES` times. A file that is not a spots notebook is never overwritten. A repository
+ * made public since is read but not written, unless its owner agreed (`publicOk`).
  */
 export async function syncRepoFile(
   token: string,
-  target: RepoTarget,
+  target: RepoTarget & { publicOk?: boolean },
   notebook: Notebook,
   now: () => number = Date.now,
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     const file = await readFile(token, target);
-    const remote = remoteNotebook(file?.content);
+    if (notebook.linked?.() === false) return;
     const local = notebook.get();
-    const { merged, push } = reconcile(local, remote, now());
+    const { merged, push } = reconcile(local, file?.content, now());
     notebook.set(merged, local);
-    if (!push) return;
+    // Asked even with nothing to write: what is already there is public too.
+    if (!target.publicOk && !(await repoInfo(token, target.owner, target.repo)).isPrivate) {
+      throw new GitHubError("public-repo", "The repository is public");
+    }
+    if (!push || notebook.linked?.() === false) return;
     try {
       await writeFile(token, target, serialize(merged), file?.sha, REPO_SYNC_MESSAGE);
       return;

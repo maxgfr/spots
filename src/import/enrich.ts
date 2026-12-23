@@ -41,18 +41,20 @@ function folded(p: Place): { name: string; address: string } {
 export interface Incoming {
   note: string;
   tagIds: string[];
+  /** The list it was imported in, if any. */
+  listIds?: string[];
   rating?: number;
   state: PlaceState;
   source: PlaceSource;
 }
 
-export type EnrichPatch = Partial<Pick<Place, "rating" | "note" | "tagIds" | "state">>;
+export type EnrichPatch = Partial<Pick<Place, "rating" | "note" | "tagIds" | "listIds" | "state">>;
 
 const RANK: Record<PlaceState, number> = { try: 0, visited: 1, favorite: 2 };
 
 /**
  * The changes an imported place brings to one already there, gaps only: stars and a note when
- * it has none, the tags it lacks, and a state raised (never lowered) when both come from Mapstr.
+ * it has none, the tags and lists it lacks, and a state raised (never lowered) when both come from Mapstr.
  * Empty when there is nothing to add.
  */
 export function enrichPatch(existing: Place, incoming: Incoming): EnrichPatch {
@@ -63,6 +65,8 @@ export function enrichPatch(existing: Place, incoming: Incoming): EnrichPatch {
   if (existing.note.trim() === "" && incoming.note.trim() !== "") patch.note = incoming.note;
   const tagIds = [...new Set([...existing.tagIds, ...incoming.tagIds])];
   if (tagIds.length > existing.tagIds.length) patch.tagIds = tagIds;
+  const listIds = [...new Set([...existing.listIds, ...(incoming.listIds ?? [])])];
+  if (listIds.length > existing.listIds.length) patch.listIds = listIds;
   if (
     incoming.source === "mapstr" &&
     existing.source === "mapstr" &&

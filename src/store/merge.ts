@@ -9,7 +9,7 @@
  */
 
 import type { Doc, Entry, List, Place, PlaceSource, PlaceState, Tag, TagColor } from "./model";
-import { TAG_COLORS } from "./model";
+import { TAG_COLORS, tombstone } from "./model";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -210,6 +210,19 @@ function normalizeList(raw: Record<string, unknown>, id: string): List {
   return { id, name: str(raw.name), description: str(raw.description), ...stamps(raw) };
 }
 
+/**
+ * A deleted record without what it held: earlier versions kept all of it. The emptied one is a
+ * tick newer, always the same tick, so that it wins over the full one wherever they meet.
+ */
+function emptied<T extends Entry>(record: T): T {
+  const { deletedAt, updatedAt } = record;
+  if (deletedAt === undefined) return record;
+  if (canonicalJson(tombstone(record, deletedAt, updatedAt)) === canonicalJson(record)) {
+    return record;
+  }
+  return tombstone(record, deletedAt, updatedAt + 1);
+}
+
 function normalizeCollection<T extends Entry>(
   raw: unknown,
   normalize: (record: Record<string, unknown>, id: string) => T | null,
@@ -224,8 +237,9 @@ function normalizeCollection<T extends Entry>(
     if (!isObject(value)) continue;
     const id = typeof value.id === "string" && value.id !== "" ? value.id : key;
     if (id === "") continue;
-    const record = normalize(value, id);
-    if (record === null) continue;
+    const valid = normalize(value, id);
+    if (valid === null) continue;
+    const record = emptied(valid);
     const existing = out[id];
     out[id] = existing === undefined ? record : pick(existing, record);
   }
@@ -234,7 +248,8 @@ function normalizeCollection<T extends Entry>(
 
 /**
  * Turns an untrusted parsed JSON value into a valid Doc: malformed records are dropped, missing
- * collections become empty, coordinates are clamped and unknown enums coerced. Returns null when
+ * collections become empty, coordinates are clamped, unknown enums coerced and deleted records
+ * emptied of what they held. Returns null when
  * the value does not look like a doc at all (or claims a version other than 1).
  */
 export function normalizeDoc(raw: unknown): Doc | null {
@@ -248,4 +263,43 @@ export function normalizeDoc(raw: unknown): Doc | null {
     tags: normalizeCollection(raw.tags, normalizeTag),
     lists: normalizeCollection(raw.lists, normalizeList),
   };
+}
+
+const COLLECTIONS = ["places", "tags", "lists"] as const;
+
+/**
+ * Whether a parsed JSON value is a bare Doc as spots writes one, before a file is written over: a
+ * `version`, a `tags` or a `lists` alone is also what many other files hold, and theirs would be lost.
+ */
+export function isBareDoc(raw: unknown): boolean {
+  if (!isObject(raw)) return false;
+  const keys = Object.keys(raw);
+  if (!keys.some((k) => k !== "version")) return false;
+  if (keys.some((k) => k !== "version" && !(COLLECTIONS as readonly string[]).includes(k))) {
+    return false;
+  }
+  return COLLECTIONS.every((c) => {
+    const records = raw[c] ?? {};
+    if (typeof records !== "object") return false;
+    return Object.values(records).every(
+      (r) =>
+        isObject(r) &&
+        finite(r.updatedAt) !== undefined &&
+        (c !== "places" || (finite(r.lat) !== undefined && finite(r.lng) !== undefined)),
+    );
+  });
+}
+
+/** Whether an untrusted doc still holds what was deleted, as earlier versions wrote it. */
+export function holdsDeleted(raw: unknown): boolean {
+  if (!isObject(raw)) return false;
+  return COLLECTIONS.some((c) =>
+    Object.values(isObject(raw[c]) || Array.isArray(raw[c]) ? (raw[c] as object) : {}).some(
+      (r) =>
+        isObject(r) &&
+        finite(r.deletedAt) !== undefined &&
+        ([r.name, r.address, r.note, r.description, r.url].some((v) => str(v) !== "") ||
+          [r.lat, r.lng].some((v) => (finite(v) ?? 0) !== 0)),
+    ),
+  );
 }

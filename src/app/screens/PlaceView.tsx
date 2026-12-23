@@ -63,7 +63,7 @@ export function PlaceView({ id }: { id: string }) {
     requestSnap("half");
   }, [id]);
   useEffect(() => {
-    if (place && shown.current !== id) {
+    if (place && place.deletedAt === undefined && shown.current !== id) {
       shown.current = id;
       showPoint(place.lng, place.lat);
     }

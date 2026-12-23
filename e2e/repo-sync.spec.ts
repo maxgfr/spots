@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { connectRepo, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
+import { connect, connectRepo, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await fakeGeocoder(page);
@@ -126,4 +126,100 @@ test("a phone joins the repository sync by QR code", async ({ page, browser }) =
   await phone.goto("./#/sync");
   await expect(phone.getByText("tester/spots-data · spots.json")).toBeVisible();
   await other.close();
+});
+
+test("a sync repository made public since is told, and gets nothing more until agreed", async ({
+  page,
+}) => {
+  const repos = { "tester/spots-data": { private: true } };
+  const github = fakeGitHub(repos);
+  await github.attach(page);
+  await page.goto("./");
+  await connectRepo(page, "good-token", "tester/spots-data");
+  await expect(page.getByText("tester/spots-data · spots.json")).toBeVisible();
+  await expect.poll(() => github.commits.length).toBe(1);
+
+  repos["tester/spots-data"].private = false;
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  // Said where the person is, not only on the sync screen.
+  await expect(page.getByText("Sync is paused")).toBeVisible();
+  await page.getByRole("button", { name: "See", exact: true }).click();
+  await expect(page.getByText("Your new changes stay on this device")).toBeVisible();
+  expect(github.files.get("tester/spots-data/spots.json")?.content).not.toContain("Cambodge");
+
+  await page.getByRole("button", { name: "Keep syncing" }).click();
+  await expect
+    .poll(() => github.files.get("tester/spots-data/spots.json")?.content ?? "")
+    .toContain("Le Petit Cambodge");
+  await expect(page.getByText("Your new changes stay on this device")).toHaveCount(0);
+  await expect(page.getByText("can be read by anyone")).toBeVisible();
+});
+
+test("a public gist is never taken for the secret one", async ({ page }) => {
+  const github = fakeGitHub();
+  const old = { version: 1, places: {}, tags: {}, lists: {} };
+  const content = JSON.stringify({ app: "spots", version: 1, doc: old });
+  const description = "spots — my places (https://maxgfr.github.io/spots/)";
+  github.gists.set("open", { description, content, public: true });
+  await github.attach(page);
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await connect(page, "good-token");
+  await expect(page.getByText("An older gist of yours")).toBeVisible();
+  await expect(page.getByRole("link", { name: "open the public gist" })).toHaveAttribute(
+    "href",
+    "https://gist.github.com/open",
+  );
+  expect(github.gists.get("open")?.content).toBe(content);
+  const secret = [...github.gists.values()].filter((g) => !g.public);
+  expect(secret).toHaveLength(1);
+  expect(secret[0]?.content).toContain("Le Petit Cambodge");
+});
+
+test("a device already syncing through a public gist is told, and can move to a secret one", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  await github.attach(page);
+  await page.goto("./");
+  await connect(page, "good-token");
+  await expect(page.getByText("@tester")).toBeVisible();
+  const [id = ""] = [...github.gists.keys()];
+  const gist = github.gists.get(id);
+  if (gist) gist.public = true;
+
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await page.getByRole("button", { name: "See", exact: true }).click();
+  await expect(page.getByText("This gist is public").first()).toBeVisible();
+  expect(github.gists.get(id)?.content).not.toContain("Cambodge");
+
+  await page.getByRole("button", { name: "Move to a secret gist" }).click();
+  await expect(page.getByText("An older gist of yours")).toBeVisible();
+  const secret = [...github.gists.values()].filter((g) => !g.public);
+  expect(secret).toHaveLength(1);
+  expect(secret[0]?.content).toContain("Le Petit Cambodge");
+  expect(github.gists.get(id)?.content).not.toContain("Cambodge");
+});
+
+test("disconnecting in one tab stops the sync of the others", async ({ page, context }) => {
+  const github = fakeGitHub({ "tester/spots-data": { private: true } });
+  await github.attach(context);
+  await connectRepo(page, "good-token", "tester/spots-data");
+  await expect(page.getByText("tester/spots-data · spots.json")).toBeVisible();
+  const second = await context.newPage();
+  await fakeGeocoder(second);
+  await english(second);
+  await second.goto("./#/sync");
+  await expect(second.getByText("tester/spots-data · spots.json")).toBeVisible();
+
+  await page.getByRole("button", { name: "Disconnect this device" }).click();
+  await expect(second.getByLabel("Repository")).toBeVisible();
+  const commits = github.commits.length;
+  await second.goto("./");
+  await pinBySearch(second, "petit cambodge", /Le Petit Cambodge/);
+  // A sync follows a change by two seconds.
+  await second.waitForTimeout(3000);
+  expect(github.commits).toHaveLength(commits);
 });

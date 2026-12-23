@@ -8,6 +8,7 @@ import { l, tr } from "../../i18n";
 import { GitHubError } from "../../sync/github";
 import { REPO_FILE, REPO_TOKEN_URL, repoFileUrl } from "../../sync/repo";
 import {
+  agreeToPublicBackup,
   exportToRepo,
   forgetRepoTarget,
   importFromRepo,
@@ -38,6 +39,10 @@ const ERRORS: Record<string, Text> = {
   "no-push": l(
     "Your account cannot write to this repository. Pick one you own or can push to.",
     "Ton compte ne peut pas écrire dans ce dépôt. Choisis-en un à toi ou où tu peux pousser.",
+  ),
+  "public-repo": l(
+    "This repository is public: anyone could read your places, notes and lists. Nothing was sent. Make it private on GitHub or choose a private one, or confirm below.",
+    "Ce dépôt est public : n'importe qui pourrait lire tes lieux, notes et listes. Rien n'a été envoyé. Rends-le privé sur GitHub ou choisis-en un privé, ou confirme ci-dessous.",
   ),
   "bad-repo": l(
     "This is not a repository. Write it as owner/repo, or paste its GitHub link.",
@@ -70,6 +75,24 @@ function errorText(err: unknown): string {
   return tr((ERRORS[code] ?? ERRORS.server) as Text);
 }
 
+function isPublic(err: unknown): boolean {
+  return err instanceof GitHubError && err.code === "public-repo";
+}
+
+/** The explicit way on after a public repository was refused. */
+function PublicAnyway({ busy, onAgree }: { busy: boolean; onAgree: () => void }) {
+  return (
+    <button type="button" class="btn danger" disabled={busy} onClick={onAgree}>
+      {tr(
+        l(
+          "Back up there anyway: anyone may read it",
+          "Sauvegarder là quand même : n'importe qui peut le lire",
+        ),
+      )}
+    </button>
+  );
+}
+
 export function RepoBackup() {
   useEffect(() => {
     void loadRepoTarget();
@@ -85,15 +108,17 @@ function SetUp() {
   const [file, setFile] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The repository found public, as it was typed: agreeing to it is not agreeing to another. */
+  const [open, setOpen] = useState<string | null>(null);
   const ready = token.trim() !== "" && repo.trim() !== "";
 
-  const submit = async (e: Event) => {
-    e.preventDefault();
+  const save = async (publicOk = false) => {
     if (!ready) return;
     setBusy(true);
     setError(null);
+    setOpen(null);
     try {
-      const { exported } = await setUpRepo(token, repo, file.trim() || undefined);
+      const { exported } = await setUpRepo(token, repo, file.trim() || undefined, publicOk);
       toast(
         exported
           ? tr(l("Notebook saved to GitHub", "Carnet enregistré sur GitHub"))
@@ -106,9 +131,15 @@ function SetUp() {
       );
     } catch (err) {
       setError(errorText(err));
+      if (isPublic(err)) setOpen(repo);
     } finally {
       setBusy(false);
     }
+  };
+
+  const submit = (e: Event) => {
+    e.preventDefault();
+    void save();
   };
 
   return (
@@ -208,6 +239,9 @@ function SetUp() {
             {error}
           </p>
         )}
+        {open !== null && open === repo && (
+          <PublicAnyway busy={busy} onAgree={() => void save(true)} />
+        )}
         <button type="submit" class="btn" disabled={busy || !ready}>
           <Icon name={busy ? "spinner" : "github"} size={17} {...(busy ? { class: "spin" } : {})} />
           {tr(l("Save to GitHub", "Enregistrer sur GitHub"))}
@@ -220,13 +254,15 @@ function SetUp() {
 function Saved({ saved }: { saved: RepoLink }) {
   const [busy, setBusy] = useState<"export" | "import" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
-  const run = async (what: "export" | "import") => {
+  const run = async (what: "export" | "import", publicOk = false) => {
     setBusy(what);
     setError(null);
+    setOpen(false);
     try {
       if (what === "export") {
-        await exportToRepo(saved.token, saved);
+        await exportToRepo(publicOk ? await agreeToPublicBackup(saved) : saved);
         toast(tr(l("Notebook saved to GitHub", "Carnet enregistré sur GitHub")));
       } else {
         const n = await importFromRepo(saved.token, saved);
@@ -243,6 +279,7 @@ function Saved({ saved }: { saved: RepoLink }) {
       }
     } catch (err) {
       setError(errorText(err));
+      setOpen(isPublic(err));
     } finally {
       setBusy(null);
     }
@@ -257,6 +294,16 @@ function Saved({ saved }: { saved: RepoLink }) {
             {`${saved.owner}/${saved.repo} · ${saved.path}`}
           </a>
         </p>
+        {saved.publicOk && (
+          <p class="small" style={{ margin: "4px 0 0" }}>
+            {tr(
+              l(
+                "Public repository: anyone can read this backup.",
+                "Dépôt public : n'importe qui peut lire cette sauvegarde.",
+              ),
+            )}
+          </p>
+        )}
       </div>
       {repoTargetKept.value ? null : (
         <p class="error" role="alert" style={{ margin: 0 }}>
@@ -273,6 +320,7 @@ function Saved({ saved }: { saved: RepoLink }) {
           {error}
         </p>
       )}
+      {open && <PublicAnyway busy={busy !== null} onAgree={() => void run("export", true)} />}
       <div class="row">
         <button
           type="button"

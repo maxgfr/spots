@@ -28,22 +28,35 @@ interface GistFile {
 interface Gist {
   id: string;
   description: string | null;
+  public?: boolean;
   files: Record<string, GistFile | undefined>;
   updated_at: string;
 }
 
-/** The id of the user's spots gist, or null when there is none yet. */
-export async function findGist(token: string): Promise<string | null> {
+/**
+ * The id of the user's secret spots gist, or null when there is none yet. A public one is never
+ * taken for it: the notebook would be published there. It is told apart, for its owner to know.
+ */
+export async function findGist(
+  token: string,
+): Promise<{ id: string | null; publicId: string | null }> {
+  let publicId: string | null = null;
   for (let page = 1; page <= 10; page++) {
     const res = await call(token, `/gists?per_page=100&page=${page}`);
     const list = (await res.json()) as Gist[];
-    const hit =
-      list.find((g) => g.files[GIST_FILE] && g.description === GIST_DESCRIPTION) ??
-      list.find((g) => g.files[GIST_FILE] && g.description?.startsWith("spots"));
-    if (hit) return hit.id;
-    if (list.length < 100) return null;
+    const hit = spotsGist(list.filter((g) => g.public !== true));
+    publicId ??= spotsGist(list.filter((g) => g.public === true))?.id ?? null;
+    if (hit) return { id: hit.id, publicId };
+    if (list.length < 100) break;
   }
-  return null;
+  return { id: null, publicId };
+}
+
+function spotsGist(list: Gist[]): Gist | undefined {
+  return (
+    list.find((g) => g.files[GIST_FILE] && g.description === GIST_DESCRIPTION) ??
+    list.find((g) => g.files[GIST_FILE] && g.description?.startsWith("spots"))
+  );
 }
 
 export async function createGist(token: string, content: string): Promise<string> {
@@ -58,11 +71,17 @@ export async function createGist(token: string, content: string): Promise<string
   return ((await res.json()) as Gist).id;
 }
 
-/** The content of spots.json in the gist (null if the file is missing). */
-export async function readGist(token: string, id: string): Promise<string | null> {
+/** The content of spots.json in the gist (null if the file is missing), and who can read it. */
+export async function readGist(
+  token: string,
+  id: string,
+): Promise<{ content: string | null; isPublic: boolean }> {
   const res = await call(token, `/gists/${encodeURIComponent(id)}`);
   const g = (await res.json()) as Gist;
-  const f = g.files[GIST_FILE];
+  return { content: await fileContent(g.files[GIST_FILE]), isPublic: g.public === true };
+}
+
+async function fileContent(f: GistFile | undefined): Promise<string | null> {
   if (!f) return null;
   if (!f.truncated && typeof f.content === "string") return f.content;
   if (!f.raw_url) return null;

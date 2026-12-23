@@ -87,6 +87,21 @@ export function stampAfter(record: { updatedAt: number } | undefined, now = Date
   return Math.max(now, (record?.updatedAt ?? 0) + 1);
 }
 
+/**
+ * What is left of a deleted record: its id and its dates, which a sync needs to pass the deletion
+ * on, and nothing of what it held. The other fields are blank rather than absent: earlier versions
+ * drop a place without coordinates, and would then bring the deleted one back.
+ */
+export function tombstone<T extends Entry>(record: T, deletedAt: number, updatedAt: number): T {
+  const blank =
+    "lat" in record
+      ? { name: "", address: "", lat: 0, lng: 0, note: "", tagIds: [], listIds: [], state: "try" }
+      : "color" in record
+        ? { name: "", color: "ink", icon: "" }
+        : { name: "", description: "" };
+  return { id: record.id, ...blank, createdAt: updatedAt, updatedAt, deletedAt } as unknown as T;
+}
+
 export function newId(): string {
   return crypto.randomUUID();
 }

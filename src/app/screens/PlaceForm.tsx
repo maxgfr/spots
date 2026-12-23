@@ -55,13 +55,16 @@ export function NewPlace() {
     );
   }
   // A draft left unsaved and reopened carries the state and the stars too.
-  return <PlaceForm initial={{ state: "try", ...d }} />;
+  return <PlaceForm key={d.key} initial={{ state: "try", ...d }} />;
 }
 
 export function EditPlace({ id }: { id: string }) {
   const p = doc.value.places[id];
-  if (!p)
+  // A form already open stays when the place is deleted elsewhere: saving it brings it back.
+  const opened = useRef(leftEdit.peek()?.id === id);
+  if (!p || (p.deletedAt !== undefined && !opened.current))
     return <p class="muted">{tr(l("This place no longer exists.", "Ce lieu n'existe plus."))}</p>;
+  opened.current = true;
   return (
     <PlaceForm
       id={id}
@@ -126,7 +129,7 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
   // The draft keeps moving while this form is open: a dragged pin, an address found late.
   const live = draft.value;
   useEffect(() => {
-    if (!isNew || !live) return;
+    if (!isNew || !live || live.key !== initial.key) return;
     setF((cur) => ({
       ...cur,
       lat: live.lat,
@@ -207,7 +210,10 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
           lng: hit.lng,
           address: cur.address || hit.address,
         }));
-        if (isNew && draft.value) draft.value = { ...draft.value, lat: hit.lat, lng: hit.lng };
+        const cur = draft.value;
+        // Another place was started while this one was being looked up: its pin is not this one's.
+        if (isNew && cur?.key !== initial.key) return;
+        if (isNew && cur) draft.value = { ...cur, lat: hit.lat, lng: hit.lng };
         showPoint(hit.lng, hit.lat, 16);
       } else
         setError(tr(l("No match for this address.", "Aucune correspondance pour cette adresse.")));

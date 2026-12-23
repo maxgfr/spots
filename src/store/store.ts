@@ -8,11 +8,11 @@
  * localStorage (a few MB for all of them) fills up: the notebook, which grows,
  * lives in IndexedDB. It used to live in localStorage under `spots:v1`; that
  * copy is merged in and removed once IndexedDB holds it, and is the fallback
- * when IndexedDB refuses a write.
+ * when IndexedDB refuses a write (see stash.ts).
  */
 import { computed, effect, signal } from "@preact/signals";
 import { l, tr } from "../i18n";
-import { merge, normalizeDoc } from "./merge";
+import { normalizeDoc } from "./merge";
 import {
   alive,
   type Doc,
@@ -24,11 +24,11 @@ import {
   stampAfter,
   type Tag,
   type TagColor,
+  tombstone,
 } from "./model";
 import { eraseAll, restoreBackup, undoErase } from "./reset";
+import { type Copy, joinCopies, readCopy, Stash, writeCopy } from "./stash";
 
-/** Where the notebook lived before IndexedDB: now merged in, then removed, and a fallback. */
-const KEY = "spots:v1";
 const DB_NAME = "spots";
 const STORE = "notebook";
 const ID = "doc";
@@ -61,19 +61,16 @@ export function starterDoc(): Doc {
   return doc;
 }
 
-function read(): Doc | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? normalizeDoc(JSON.parse(raw)) : null;
-  } catch {
-    return null;
-  }
-}
-
-const legacy = typeof window === "undefined" ? null : read();
+/** localStorage, whose very access may throw (blocked by the browser): then it holds nothing. */
+const stash = new Stash({
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => localStorage.setItem(k, v),
+  removeItem: (k) => localStorage.removeItem(k),
+});
+const legacy = typeof window === "undefined" ? null : stash.first();
 
 export const doc = signal<Doc>(
-  typeof window === "undefined" ? emptyDoc() : (legacy ?? starterDoc()),
+  typeof window === "undefined" ? emptyDoc() : (legacy?.doc ?? starterDoc()),
 );
 
 /** Set when the browser refused to keep the notebook (storage full, or disabled). */
@@ -121,12 +118,11 @@ async function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBR
 
 const channel =
   typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spots-notebook");
-let inLocalStorage = legacy !== null;
 /** The notebook as this tab last stored it: anything else found there came from another tab. */
 let lastWritten = "";
 let loaded = false;
-/** Nothing but the starter tags here yet, which say nothing about the stored notebook. */
-let untouched = legacy === null;
+/** The stored notebook is not known here yet: the starter tags say nothing about it. */
+let early = legacy?.early ?? true;
 /** The latest notebook not yet stored: a page closing loses a write still in flight. */
 let pending: Doc | null = null;
 let writing: Promise<void> | null = null;
@@ -139,11 +135,16 @@ function parse(json: string): Doc | null {
   }
 }
 
-/** The notebook here joined with the stored one, which has its own starter tags (or none). */
+/** `mine` joined with the stored notebook, which has its own starter tags (or none). */
 function join(mine: Doc, stored: Doc): Doc {
-  if (!untouched) return merge(mine, stored);
-  const tags = Object.fromEntries(Object.entries(mine.tags).filter(([, t]) => t.updatedAt > 0));
-  return merge({ ...mine, tags }, stored);
+  return joinCopies({ doc: mine, early }, { doc: stored, early: false }).doc;
+}
+
+/** Takes in what another tab holds. Nothing changes, and nothing is stored, when it is known. */
+function take(other: Copy): void {
+  const joined = joinCopies({ doc: doc.value, early }, other);
+  early = joined.early;
+  if (joined.doc !== doc.value) doc.value = joined.doc;
 }
 
 /**
@@ -174,30 +175,29 @@ async function store(d: Doc): Promise<Doc | null> {
 
 /** Writes the notebook; false when the browser kept it nowhere. */
 async function write(d: Doc): Promise<boolean> {
-  const json = JSON.stringify(d);
-  if (json !== lastWritten) {
+  if (JSON.stringify(d) !== lastWritten) {
     try {
       const other = await store(d);
-      if (other) {
-        doc.value = join(doc.value, other);
-        untouched = false;
-      }
-      if (inLocalStorage) {
-        inLocalStorage = false;
-        try {
-          localStorage.removeItem(KEY);
-        } catch {}
-      }
+      if (other) take({ doc: other, early: false });
     } catch (err) {
       try {
-        localStorage.setItem(KEY, json);
-        inLocalStorage = true;
+        take(stash.put({ doc: d, early }));
       } catch {
         storageError.value = err instanceof Error ? err.message : String(err);
         return false;
       }
+      channel?.postMessage(writeCopy({ doc: d, early }));
+      if (pending === d) pending = null;
+      storageError.value = null;
+      return true;
     }
-    channel?.postMessage(json);
+    channel?.postMessage(writeCopy({ doc: d, early }));
+  }
+  // IndexedDB holds the notebook: the copy goes, or comes in first when another tab wrote it.
+  for (let left = stash.clear(); left; left = stash.clear()) {
+    const before = doc.value;
+    take(left);
+    if (doc.value !== before) break;
   }
   if (pending === d) pending = null;
   storageError.value = null;
@@ -231,8 +231,7 @@ async function load(tries = 5): Promise<void> {
     const stored = typeof raw === "string" ? parse(raw) : null;
     if (stored) {
       lastWritten = raw as string;
-      doc.value = join(doc.value, stored);
-      untouched = false;
+      take({ doc: stored, early: false });
     }
   } catch {
     if (tries > 1) setTimeout(() => void load(tries - 1), 3000);
@@ -250,25 +249,28 @@ export const notebookLoaded: Promise<void> =
       })();
 
 if (typeof window !== "undefined") {
+  const opened = doc.value;
   effect(() => {
     const d = doc.value;
     if (loaded) void persist(d);
+    // Made before the stored notebook could be read: not stored yet, but not to be lost either.
+    else if (d !== opened) pending = d;
   });
   // Leaving with a write in flight: keep it where a synchronous write can, merged in next time.
   window.addEventListener("pagehide", () => {
     if (!pending) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(pending));
-      inLocalStorage = true;
+      stash.put({ doc: pending, early });
     } catch {}
   });
   // Nothing could be stored: closing the page loses it, so the browser asks first.
   window.addEventListener("beforeunload", (e) => {
     if (storageError.value) e.preventDefault();
   });
+  // Two tabs must not answer each other for ever: what is known already changes nothing.
   channel?.addEventListener("message", (e: MessageEvent<string>) => {
-    const other = parse(e.data);
-    if (other) doc.value = merge(doc.value, other);
+    const other = readCopy(e.data);
+    if (other) take(other);
   });
 }
 
@@ -325,10 +327,9 @@ export function updatePlace(
 export function deletePlace(id: string): Place | undefined {
   const cur = doc.value.places[id];
   if (!cur) return undefined;
-  const now = Date.now();
   commit({
     ...doc.value,
-    places: { ...doc.value.places, [id]: { ...cur, deletedAt: now, updatedAt: stampAfter(cur) } },
+    places: { ...doc.value.places, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
   });
   return cur;
 }
@@ -372,10 +373,9 @@ export function updateTag(id: string, patch: Partial<Pick<Tag, "name" | "color" 
 export function deleteTag(id: string): void {
   const cur = doc.value.tags[id];
   if (!cur) return;
-  const now = Date.now();
   commit({
     ...doc.value,
-    tags: { ...doc.value.tags, [id]: { ...cur, deletedAt: now, updatedAt: stampAfter(cur) } },
+    tags: { ...doc.value.tags, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
   });
 }
 
@@ -404,10 +404,9 @@ export function updateList(id: string, patch: Partial<Pick<List, "name" | "descr
 export function deleteList(id: string): void {
   const cur = doc.value.lists[id];
   if (!cur) return;
-  const now = Date.now();
   commit({
     ...doc.value,
-    lists: { ...doc.value.lists, [id]: { ...cur, deletedAt: now, updatedAt: stampAfter(cur) } },
+    lists: { ...doc.value.lists, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
   });
 }
 

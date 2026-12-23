@@ -67,11 +67,11 @@ export async function pinBySearch(page: Page, query: string, name: RegExp): Prom
 }
 
 /**
- * A gist server and repositories (`owner/name`, private or not, branch main) in memory,
+ * A gist server (secret or public gists) and repositories (`owner/name`, private or not, branch main) in memory,
  * shared by every page that uses it, like GitHub's own. The Contents API checks every sha.
  */
 export function fakeGitHub(repos: Record<string, { private: boolean }> = {}) {
-  const gists = new Map<string, { description: string; content: string }>();
+  const gists = new Map<string, { description: string; content: string; public?: boolean }>();
   /** Repository files by `owner/name/path`. */
   const files = new Map<string, { content: string; sha: string }>();
   const commits: { file: string; message: string; sha?: string }[] = [];
@@ -88,7 +88,12 @@ export function fakeGitHub(repos: Record<string, { private: boolean }> = {}) {
       const view = (id: string) => {
         const g = gists.get(id);
         return (
-          g && { id, description: g.description, files: { "spots.json": { content: g.content } } }
+          g && {
+            id,
+            description: g.description,
+            public: g.public === true,
+            files: { "spots.json": { content: g.content } },
+          }
         );
       };
       if (path === "/user") return route.fulfill({ json: { login: "tester" } });
@@ -127,7 +132,11 @@ export function fakeGitHub(repos: Record<string, { private: boolean }> = {}) {
       if (path === "/gists" && method === "POST") {
         const body = req.postDataJSON();
         const id = `g${++seq}`;
-        gists.set(id, { description: body.description, content: body.files["spots.json"].content });
+        gists.set(id, {
+          description: body.description,
+          content: body.files["spots.json"].content,
+          public: body.public,
+        });
         return route.fulfill({ status: 201, json: view(id) });
       }
       const id = path.split("/")[2] ?? "";

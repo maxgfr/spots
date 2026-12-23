@@ -14,14 +14,18 @@ import { createPairing, formatCode, PAIR_TTL_MS, type PairAccess } from "../../s
 import { REPO_TOKEN_URL, repoFileUrl } from "../../sync/repo";
 import { loadRepoTarget } from "../../sync/repoBackup";
 import {
+  agreeToPublic,
   connect,
   connectRepo,
   disconnect,
   type Link,
   link,
   linkKept,
+  moveToSecretGist,
   pairAccess,
+  publicGist,
   syncNow,
+  syncPaused,
   syncStatus,
 } from "../../sync/sync";
 import { Icon } from "../../ui/icons";
@@ -64,6 +68,10 @@ export const ERRORS: Record<string, Text> = {
   "public-repo": l(
     "This repository is public: anyone could read your places. Make it private on GitHub, or choose a private one.",
     "Ce dépôt est public : n'importe qui pourrait lire tes lieux. Rends-le privé sur GitHub, ou choisis-en un privé.",
+  ),
+  "public-gist": l(
+    "This gist is public: anyone can read your places. Nothing more is sent to it.",
+    "Ce gist est public : n'importe qui peut lire tes lieux. Plus rien n'y est envoyé.",
   ),
   "no-push": l(
     "Your account cannot write to this repository. Pick one you own or can push to.",
@@ -269,10 +277,73 @@ function LinkPhone({ access }: { access: PairAccess }) {
   );
 }
 
+/** The place the notebook is sent to is public: sending stops until the person says what to do. */
+function Paused({ linked }: { linked: Link }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (what: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await what();
+    } catch (err) {
+      setError(errorOf(err, linked.kind));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section class="notice stack" style={{ gap: "10px" }}>
+      <strong>{tr(l("Sync is paused", "La sync est en pause"))}</strong>
+      <p class="small" style={{ margin: 0 }}>
+        {linked.kind === "repo"
+          ? tr(
+              l(
+                "This repository is public: anyone can read the places, notes and lists already in it. Your new changes stay on this device. Make the repository private on GitHub, then press Sync now.",
+                "Ce dépôt est public : n'importe qui peut lire les lieux, notes et listes qui y sont déjà. Tes nouveaux changements restent sur cet appareil. Rends le dépôt privé sur GitHub, puis appuie sur Synchroniser.",
+              ),
+            )
+          : tr(
+              l(
+                "This gist is public: anyone can read the places, notes and lists already in it. Your new changes stay on this device. GitHub cannot make a public gist secret again: move to a new secret gist, then delete the public one on GitHub.",
+                "Ce gist est public : n'importe qui peut lire les lieux, notes et listes qui y sont déjà. Tes nouveaux changements restent sur cet appareil. GitHub ne sait pas rendre secret un gist public : passe à un nouveau gist secret, puis supprime le public sur GitHub.",
+              ),
+            )}
+      </p>
+      {error && (
+        <p class="error" role="alert" style={{ margin: 0 }}>
+          {error}
+        </p>
+      )}
+      {linked.kind === "gist" && (
+        <button
+          type="button"
+          class="btn"
+          disabled={busy}
+          onClick={() => void run(moveToSecretGist)}
+        >
+          {tr(l("Move to a secret gist", "Passer à un gist secret"))}
+        </button>
+      )}
+      <button
+        type="button"
+        class="btn danger"
+        disabled={busy}
+        onClick={() => void run(agreeToPublic)}
+      >
+        {tr(
+          l("Keep syncing: anyone may read it", "Continuer la sync : n'importe qui peut le lire"),
+        )}
+      </button>
+    </section>
+  );
+}
+
 /** Where a linked device syncs, and what to tell about it. */
 function Linked({ linked }: { linked: Link }) {
   const s = syncStatus.value;
   const repo = linked.kind === "repo" ? linked : null;
+  const exposed = syncPaused.value || linked.publicOk === true;
   const open =
     linked.kind === "repo"
       ? { href: repoFileUrl(linked), label: l("Open the file", "Ouvrir le fichier") }
@@ -283,12 +354,31 @@ function Linked({ linked }: { linked: Link }) {
       <div class="notice">
         <strong>{linked.login ? `@${linked.login}` : "GitHub"}</strong>
         <p style={{ margin: "4px 0 0" }}>
-          {repo ? `${repo.owner}/${repo.repo} · ${repo.path}` : tr(l("Secret gist", "Gist secret"))}
+          {repo
+            ? `${repo.owner}/${repo.repo} · ${repo.path}`
+            : exposed
+              ? tr(l("Public gist", "Gist public"))
+              : tr(l("Secret gist", "Gist secret"))}
         </p>
         <p style={{ margin: "4px 0 0" }} role="status">
           {syncLabel()}
         </p>
       </div>
+      {syncPaused.value && <Paused linked={linked} />}
+      {publicGist.value && (
+        <p class="notice small" style={{ margin: 0 }}>
+          {tr(
+            l(
+              "An older gist of yours holds a spots notebook and is public: anyone can read it. Your places are now kept in a secret gist instead. Delete the public one on GitHub: ",
+              "Un ancien gist à toi contient un carnet spots et il est public : n'importe qui peut le lire. Tes lieux sont maintenant gardés dans un gist secret. Supprime le public sur GitHub : ",
+            ),
+          )}
+          <a href={gistUrl(publicGist.value)} target="_blank" rel="noopener noreferrer">
+            {tr(l("open the public gist", "ouvrir le gist public"))}
+          </a>
+          .
+        </p>
+      )}
       {linkKept.value ? null : (
         <p class="error" role="alert" style={{ margin: 0 }}>
           {tr(
@@ -300,20 +390,27 @@ function Linked({ linked }: { linked: Link }) {
         </p>
       )}
       <p class="muted small" style={{ margin: 0 }}>
-        {repo
-          ? fmt(
+        {exposed
+          ? tr(
               l(
-                "Your notebook is kept in {repo}, a private repository of yours: only you, and the people you give access to it, can read it. Link a phone below, or connect another device with the same repository. Each sync keeps the newer edit of every place and is a commit: the repository's history keeps every version.",
-                "Ton carnet est gardé dans {repo}, un dépôt privé à toi : seuls toi et les personnes à qui tu y donnes accès pouvez le lire. Connecte un téléphone ci-dessous, ou un autre appareil avec le même dépôt. Chaque sync garde la modification la plus récente de chaque lieu et fait un commit : l'historique du dépôt garde toutes les versions.",
+                "What is sent to GitHub here can be read by anyone. Each sync keeps the newer edit of every place, and the history on GitHub keeps every version. To stop, disconnect this device and connect to a private repository.",
+                "Ce qui est envoyé ici sur GitHub peut être lu par n'importe qui. Chaque sync garde la modification la plus récente de chaque lieu, et l'historique sur GitHub garde toutes les versions. Pour arrêter, déconnecte cet appareil et connecte un dépôt privé.",
               ),
-              { repo: `${repo.owner}/${repo.repo}` },
             )
-          : tr(
-              l(
-                "Your notebook is kept in a secret gist of yours. A secret gist is not listed, but anyone who has its link can read it: for a sync only you can read, disconnect and choose a private repository. Open spots on another device and connect the same account to find it there. Each sync keeps the newer edit of every place; the gist's history keeps every version.",
-                "Ton carnet est gardé dans un gist secret à toi. Un gist secret n'est listé nulle part, mais n'importe qui ayant son lien peut le lire : pour une sync que toi seul peux lire, déconnecte et choisis un dépôt privé. Ouvre spots sur un autre appareil et connecte le même compte pour l'y retrouver. Chaque sync garde la modification la plus récente de chaque lieu ; l'historique du gist garde toutes les versions.",
-              ),
-            )}
+          : repo
+            ? fmt(
+                l(
+                  "Your notebook is kept in {repo}, a private repository of yours: only you, and the people you give access to it, can read it. Link a phone below, or connect another device with the same repository. Each sync keeps the newer edit of every place and is a commit: the repository's history keeps every version.",
+                  "Ton carnet est gardé dans {repo}, un dépôt privé à toi : seuls toi et les personnes à qui tu y donnes accès pouvez le lire. Connecte un téléphone ci-dessous, ou un autre appareil avec le même dépôt. Chaque sync garde la modification la plus récente de chaque lieu et fait un commit : l'historique du dépôt garde toutes les versions.",
+                ),
+                { repo: `${repo.owner}/${repo.repo}` },
+              )
+            : tr(
+                l(
+                  "Your notebook is kept in a secret gist of yours. A secret gist is not listed, but anyone who has its link can read it: for a sync only you can read, disconnect and choose a private repository. Open spots on another device and connect the same account to find it there. Each sync keeps the newer edit of every place; the gist's history keeps every version.",
+                  "Ton carnet est gardé dans un gist secret à toi. Un gist secret n'est listé nulle part, mais n'importe qui ayant son lien peut le lire : pour une sync que toi seul peux lire, déconnecte et choisis un dépôt privé. Ouvre spots sur un autre appareil et connecte le même compte pour l'y retrouver. Chaque sync garde la modification la plus récente de chaque lieu ; l'historique du gist garde toutes les versions.",
+                ),
+              )}
       </p>
       <div class="row">
         <button

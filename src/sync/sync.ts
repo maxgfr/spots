@@ -6,7 +6,7 @@
  */
 import { effect, signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
-import { sameDoc } from "../store/merge";
+import { merge, sameDoc } from "../store/merge";
 import { doc, notebookLoaded, replaceDoc } from "../store/store";
 import { createGist, findGist, readGist, writeGist } from "./gist";
 import { GitHubError, type GitHubErrorCode, whoami } from "./github";
@@ -15,9 +15,9 @@ import { parseRepo, REPO_FILE } from "./repo";
 import {
   checkRepo,
   type Notebook,
+  parseRemote,
   type RepoSyncLink,
   reconcile,
-  remoteNotebook,
   serialize,
   syncRepoFile,
 } from "./repoSync";
@@ -33,6 +33,8 @@ export interface GistLink {
   token: string;
   login: string;
   gistId: string;
+  /** The person agreed that anyone can read the notebook there. */
+  publicOk?: boolean;
 }
 
 export type Link = GistLink | RepoSyncLink;
@@ -46,6 +48,7 @@ interface Prefs {
   repo?: string;
   branch?: string;
   path?: string;
+  publicOk?: boolean;
 }
 
 /**
@@ -84,20 +87,21 @@ function removeLegacy(): void {
 async function keep(l: Link): Promise<boolean> {
   const { token, ...prefs } = l;
   const kept = await vault
-    .save({ apiKey: token, model: "", ...prefs }, { rememberKey: true })
+    .save({ apiKey: token, model: "", publicOk: false, ...prefs }, { rememberKey: true })
     .catch(() => false);
   return kept !== false;
 }
 
 function fromPrefs(token: string, p: Prefs): Link | null {
   const login = String(p.login ?? "");
+  const agreed: { publicOk?: boolean } = p.publicOk === true ? { publicOk: true } : {};
   if (p.kind === "repo") {
     const { owner, repo, branch, path } = p;
     return owner && repo && branch && path
-      ? { kind: "repo", token, login, owner, repo, branch, path }
+      ? { kind: "repo", token, login, owner, repo, branch, path, ...agreed }
       : null;
   }
-  return p.gistId ? { kind: "gist", token, login, gistId: p.gistId } : null;
+  return p.gistId ? { kind: "gist", token, login, gistId: p.gistId, ...agreed } : null;
 }
 
 async function loadLink(): Promise<Link | null> {
@@ -114,6 +118,8 @@ async function loadLink(): Promise<Link | null> {
 export const link = signal<Link | null>(null);
 /** False when the last link could not be stored: it lasts until the page is closed. */
 export const linkKept = signal(true);
+/** A public gist of the account that holds a notebook, left where it is when connecting. */
+export const publicGist = signal<string | null>(null);
 
 export type SyncStatus =
   | { state: "off" }
@@ -122,14 +128,22 @@ export type SyncStatus =
   | { state: "error"; code: GitHubErrorCode; at: number };
 
 export const syncStatus = signal<SyncStatus>({ state: "off" });
+/** Nothing is sent any more: the place it goes to is public, and the person has not agreed. */
+export const syncPaused = signal(false);
 
-/** The notebook here, replaced only if the merge changed it and nothing was edited meanwhile. */
-const notebook: Notebook = {
-  get: () => doc.value,
-  set(merged, base) {
-    if (!sameDoc(merged, base) && doc.value === base) replaceDoc(merged);
-  },
-};
+/**
+ * The notebook here, replaced only if the merge changed it and nothing was edited meanwhile, and
+ * for as long as the device is linked through `l`.
+ */
+function notebookFor(l: Link): Notebook {
+  return {
+    get: () => doc.value,
+    set(merged, base) {
+      if (!sameDoc(merged, base) && doc.value === base) replaceDoc(merged);
+    },
+    linked: () => link.value === l,
+  };
+}
 
 let running: Promise<void> | null = null;
 let again = false;
@@ -152,10 +166,13 @@ export function syncNow(): Promise<void> {
 }
 
 async function syncGist(l: GistLink): Promise<void> {
-  const remote = remoteNotebook(await readGist(l.token, l.gistId));
+  const { content, isPublic } = await readGist(l.token, l.gistId);
+  if (link.value !== l) return;
+  const notebook = notebookFor(l);
   const local = notebook.get();
-  const { merged, push } = reconcile(local, remote, Date.now());
+  const { merged, push } = reconcile(local, content, Date.now());
   notebook.set(merged, local);
+  if (isPublic && !l.publicOk) throw new GitHubError("public-gist", "The gist is public");
   if (push) await writeGist(l.token, l.gistId, serialize(merged));
 }
 
@@ -168,11 +185,16 @@ async function syncOnce(): Promise<void> {
   }
   syncStatus.value = { state: "syncing" };
   try {
-    if (l.kind === "repo") await syncRepoFile(l.token, l, notebook);
+    if (l.kind === "repo") await syncRepoFile(l.token, l, notebookFor(l));
     else await syncGist(l);
+    // Disconnected, or linked elsewhere, meanwhile: not this sync's to tell any more.
+    if (link.value !== l) return;
+    syncPaused.value = false;
     syncStatus.value = { state: "idle", at: Date.now() };
   } catch (err) {
+    if (link.value !== l) return;
     const code: GitHubErrorCode = err instanceof GitHubError ? err.code : "server";
+    if (code === "public-repo" || code === "public-gist") syncPaused.value = true;
     syncStatus.value = { state: "error", code, at: Date.now() };
   }
 }
@@ -180,16 +202,37 @@ async function syncOnce(): Promise<void> {
 async function use(next: Link): Promise<void> {
   linkKept.value = await keep(next);
   link.value = next;
+  if (linkKept.value) tellTabs("linked");
   await syncNow();
 }
 
-/** Checks the token, finds or creates the gist, saves the link and syncs. */
+/**
+ * Checks the token, finds or creates the secret gist, saves the link and syncs. A public gist is
+ * not written to: the secret one starts with what it holds, and its owner is told about it.
+ */
 export async function connect(token: string): Promise<void> {
   const t = token.trim();
   const login = await whoami(t);
-  let gistId = await findGist(t);
-  if (!gistId) gistId = await createGist(t, serialize(doc.value));
+  const { id, publicId } = await findGist(t);
+  let gistId = id;
+  if (!gistId) {
+    const old = publicId ? parseRemote((await readGist(t, publicId)).content) : null;
+    gistId = await createGist(t, serialize(old ? merge(doc.value, old) : doc.value));
+  }
+  publicGist.value = publicId;
   await use({ kind: "gist", token: t, login, gistId });
+}
+
+/** Leaves a gist that turned out to be public for a secret one, with the same token. */
+export async function moveToSecretGist(): Promise<void> {
+  const l = link.value;
+  if (l?.kind === "gist") await connect(l.token);
+}
+
+/** The person agreed to go on syncing where anyone can read: remembered, and synced. */
+export async function agreeToPublic(): Promise<void> {
+  const l = link.value;
+  if (l) await use({ ...l, publicOk: true });
 }
 
 /**
@@ -229,9 +272,25 @@ export async function connectPaired({ token, target }: PairAccess): Promise<void
 export function disconnect(): void {
   removeLegacy();
   void vault.clear().catch(() => {});
+  unlink();
+  tellTabs("unlinked");
+}
+
+function unlink(): void {
+  clearTimeout(timer);
+  again = false;
   link.value = null;
   linkKept.value = true;
+  publicGist.value = null;
+  syncPaused.value = false;
   syncStatus.value = { state: "off" };
+}
+
+/** The other tabs hold the token in memory: they must stop, or change, along with this one. */
+const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spots-link");
+
+function tellTabs(what: "linked" | "unlinked"): void {
+  tabs?.postMessage(what);
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -243,6 +302,15 @@ export function startSync(): void {
     if (!saved || link.value) return;
     syncStatus.value = { state: "idle", at: 0 };
     link.value = saved;
+  });
+  tabs?.addEventListener("message", (e: MessageEvent<unknown>) => {
+    if (e.data === "unlinked") unlink();
+    else if (e.data === "linked")
+      void loadLink().then((saved) => {
+        if (!saved) return;
+        linkKept.value = true;
+        link.value = saved;
+      });
   });
   let first = true;
   effect(() => {

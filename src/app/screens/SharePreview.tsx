@@ -88,6 +88,17 @@ export function SharePreview({ data }: { data: string }) {
         {tr(l("Shared list", "Liste partagée"))} · {n}{" "}
         {plural(n, l("place", "lieu"), l("places", "lieux"))}
       </p>
+      {payload.omitted ? (
+        <p class="error" role="alert" style={{ margin: 0 }}>
+          {fmt(
+            l(
+              "This link holds {all} places, more than can be opened: the last {n} are missing here. Ask for the list in smaller parts, or for a backup file.",
+              "Ce lien contient {all} lieux, plus qu'il n'est possible d'en ouvrir : les {n} derniers manquent ici. Demande la liste en plusieurs parties, ou un fichier de sauvegarde.",
+            ),
+            { all: n + payload.omitted, n: payload.omitted },
+          )}
+        </p>
+      ) : null}
       {payload.list.description && <p class="prose">{payload.list.description}</p>}
       <button type="button" class="btn primary block" onClick={add}>
         <Icon name="plus" size={18} />

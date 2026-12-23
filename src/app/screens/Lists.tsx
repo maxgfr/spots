@@ -5,7 +5,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { fmt, l, plural, tr } from "../../i18n";
 import { fitPlaces } from "../../map/MapView";
-import { buildSharePayload, encodeShare } from "../../share/share";
+import { buildSharePayload, encodeShare, fitsInLink, MAX_SHARE_PLACES } from "../../share/share";
 import {
   addList,
   deleteList,
@@ -107,6 +107,7 @@ export function ListDetail({ id }: { id: string }) {
   const [desc, setDesc] = useState("");
   const [sharing, setSharing] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  const [tooMany, setTooMany] = useState(false);
 
   useEffect(() => {
     requestSnap("half");
@@ -128,6 +129,8 @@ export function ListDetail({ id }: { id: string }) {
     try {
       const payload = buildSharePayload(doc.value, id);
       if (!payload) return;
+      setTooMany(!fitsInLink(payload));
+      if (!fitsInLink(payload)) return setLink(null);
       const url = shareUrl(await encodeShare(payload));
       setLink(url);
       if (navigator.share) {
@@ -232,6 +235,17 @@ export function ListDetail({ id }: { id: string }) {
           {tr(l("Share", "Partager"))}
         </button>
       </div>
+      {tooMany && (
+        <p class="error" role="alert" style={{ margin: 0 }}>
+          {fmt(
+            l(
+              "Not shared: a link carries {max} places at most, and this list has {n}. Split it into smaller lists, or send a backup from “Import & export”.",
+              "Pas partagée : un lien contient {max} lieux au plus, et cette liste en a {n}. Divise-la en listes plus petites, ou envoie une sauvegarde depuis « Import et export ».",
+            ),
+            { max: MAX_SHARE_PLACES, n: inList.length },
+          )}
+        </p>
+      )}
       {link && (
         <div class="notice">
           <p style={{ margin: "0 0 8px" }}>

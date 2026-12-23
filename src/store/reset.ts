@@ -1,16 +1,16 @@
 /**
  * Erasing the whole notebook. Records are not dropped but marked deleted, like any
- * deletion: a sync, or another open tab, would otherwise bring them straight back.
+ * deletion: a sync, or another open tab, would otherwise bring them straight back. Only the id
+ * and the dates of each are kept, nothing of what it held.
  * The erase reaches GitHub and the other devices at their next sync.
  */
 import { merge } from "./merge";
-import { type Doc, type Entry, stampAfter } from "./model";
+import { type Doc, type Entry, stampAfter, tombstone } from "./model";
 
 function tombstones<T extends Entry>(records: Record<string, T>, now: number): Record<string, T> {
   const out: Record<string, T> = {};
   for (const [id, r] of Object.entries(records)) {
-    out[id] =
-      r.deletedAt === undefined ? { ...r, deletedAt: now, updatedAt: stampAfter(r, now) } : r;
+    out[id] = r.deletedAt === undefined ? tombstone(r, now, stampAfter(r, now)) : r;
   }
   return out;
 }

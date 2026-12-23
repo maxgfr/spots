@@ -323,6 +323,7 @@ export async function run(): Promise<void> {
           const patch = enrichPatch(same, {
             note: t.note,
             tagIds: tagIdsOf(t),
+            listIds: listId ? [listId] : [],
             state: t.state ?? batch.state,
             source: batch.source,
             ...(t.rating !== undefined ? { rating: t.rating } : {}),

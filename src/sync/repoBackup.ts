@@ -6,7 +6,7 @@
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
-import { exportBackup, parseBackup } from "../import/backup";
+import { exportBackup, parseBackup, parseOwnFile } from "../import/backup";
 import { alive } from "../store/model";
 import { doc, restoreIn } from "../store/store";
 import { GitHubError, whoami } from "./github";
@@ -24,6 +24,8 @@ import {
 export interface RepoLink extends RepoTarget {
   token: string;
   login: string;
+  /** The person agreed that anyone can read the backup there. */
+  publicOk?: boolean;
 }
 
 type Prefs = Partial<Omit<RepoLink, "token">>;
@@ -51,7 +53,15 @@ export async function loadRepoTarget(): Promise<RepoLink | null> {
   const { owner, repo, branch, path } = saved ?? {};
   const found =
     saved?.apiKey && owner && repo && branch && path
-      ? { token: saved.apiKey, login: String(saved.login ?? ""), owner, repo, branch, path }
+      ? {
+          token: saved.apiKey,
+          login: String(saved.login ?? ""),
+          owner,
+          repo,
+          branch,
+          path,
+          ...(saved.publicOk === true ? { publicOk: true } : {}),
+        }
       : null;
   // A save made while loading wins.
   if (repoTarget.value === undefined) repoTarget.value = found;
@@ -62,7 +72,7 @@ export async function loadRepoTarget(): Promise<RepoLink | null> {
 export async function saveRepoTarget(l: RepoLink): Promise<boolean> {
   const { token, ...prefs } = l;
   const kept = await vault
-    .save({ apiKey: token, model: "", ...prefs }, { rememberKey: true })
+    .save({ apiKey: token, model: "", publicOk: false, ...prefs }, { rememberKey: true })
     .catch(() => false);
   repoTarget.value = l;
   repoTargetKept.value = kept !== false;
@@ -91,17 +101,37 @@ function isConflict(err: unknown): boolean {
   return err instanceof GitHubError && err.code === "conflict";
 }
 
+function publicRepo(): GitHubError {
+  return new GitHubError("public-repo", "The repository is public");
+}
+
+/**
+ * Commits the notebook to the repository, which must be private unless its owner agreed to a
+ * public backup. Asked each time: a repository can be made public at any moment.
+ */
+export async function exportToRepo(l: RepoLink): Promise<string> {
+  if (!l.publicOk && !(await repoInfo(l.token, l.owner, l.repo)).isPrivate) throw publicRepo();
+  return commitBackup(l.token, l);
+}
+
+/** The person agreed to a backup anyone can read: remembered with the repository. */
+export async function agreeToPublicBackup(l: RepoLink): Promise<RepoLink> {
+  const agreed = { ...l, publicOk: true };
+  await saveRepoTarget(agreed);
+  return agreed;
+}
+
 /**
  * Commits the notebook as a backup file and resolves to the file's new sha. A file
  * already there must be a spots backup: anything else is left alone.
  */
-export async function exportToRepo(token: string, target: RepoTarget): Promise<string> {
+async function commitBackup(token: string, target: RepoTarget): Promise<string> {
   const now = Date.now();
   const content = exportBackup(doc.value, now);
   const message = `spots: backup ${new Date(now).toISOString().slice(0, 10)}`;
   const put = async () => {
     const current = await readFile(token, target);
-    if (current?.content.trim() && !parseBackup(current.content)) {
+    if (current?.content.trim() && !parseOwnFile(current.content)) {
       throw new GitHubError("not-a-backup", "The file is not a spots backup");
     }
     return writeFile(token, target, content, current?.sha, message);
@@ -138,13 +168,14 @@ export async function importFromRepo(token: string, target: RepoTarget): Promise
 /**
  * Checks the token and the repository (it must exist and take pushes), then remembers
  * it. The notebook is exported only when the file is not there yet: a backup made from
- * another device is left for the user to import (or export over). Resolves to whether
- * it exported.
+ * another device is left for the user to import (or export over). A public repository
+ * is refused unless `publicOk` says its owner agreed. Resolves to whether it exported.
  */
 export async function setUpRepo(
   token: string,
   repoInput: string,
   path: string = REPO_FILE,
+  publicOk = false,
 ): Promise<{ link: RepoLink; exported: boolean }> {
   const t = token.trim();
   const ref = parseRepo(repoInput);
@@ -152,19 +183,21 @@ export async function setUpRepo(
   const login = await whoami(t);
   const info = await repoInfo(t, ref.owner, ref.repo);
   if (!info.canPush) throw new GitHubError("no-push", "The account cannot push to the repository");
+  if (!info.isPrivate && !publicOk) throw publicRepo();
   const l: RepoLink = {
     ...ref,
     branch: info.defaultBranch,
     path: cleanPath(path),
     token: t,
     login,
+    ...(info.isPrivate ? {} : { publicOk: true }),
   };
   const file = await readFile(t, l);
-  if (file?.content.trim() && !parseBackup(file.content)) {
+  if (file?.content.trim() && !parseOwnFile(file.content)) {
     throw new GitHubError("not-a-backup", "The file is not a spots backup");
   }
   const exported = !file?.content.trim();
-  if (exported) await exportToRepo(t, l);
+  if (exported) await commitBackup(t, l);
   await saveRepoTarget(l);
   return { link: l, exported };
 }

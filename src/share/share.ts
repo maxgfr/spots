@@ -38,9 +38,11 @@ export interface SharePayload {
   list: { name: string; description: string };
   tags: ShareTag[];
   places: SharePlace[];
+  /** How many places of the link were left out when it was decoded; absent when none was. */
+  omitted?: number;
 }
 
-/** The most places a share carries; the rest of a decoded payload is dropped. */
+/** The most places a share carries; the rest of a decoded payload is dropped, and counted. */
 export const MAX_SHARE_PLACES = 2000;
 
 /** Decompressed payloads larger than this are refused (a deflate bomb guard). */
@@ -111,6 +113,11 @@ async function inflate(bytes: Uint8Array): Promise<Uint8Array | null> {
   }
 }
 
+/** Whether every place of the payload reaches whoever opens its link. */
+export function fitsInLink(payload: SharePayload): boolean {
+  return payload.places.length <= MAX_SHARE_PLACES;
+}
+
 /** Encodes a payload as a URL-safe string (deflated JSON, base64url without padding). */
 export async function encodeShare(payload: SharePayload): Promise<string> {
   return toBase64Url(await deflate(new TextEncoder().encode(JSON.stringify(payload))));
@@ -175,7 +182,14 @@ export function validateShare(raw: unknown): SharePayload | null {
     if (!place) return null;
     places.push(place);
   }
-  return { v: 1, list: { name: list.name, description }, tags, places };
+  const omitted = raw.places.length - places.length;
+  return {
+    v: 1,
+    list: { name: list.name, description },
+    tags,
+    places,
+    ...(omitted > 0 ? { omitted } : {}),
+  };
 }
 
 /** Decodes a string made by `encodeShare`. Never throws: null on anything invalid. */

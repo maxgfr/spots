@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { merge } from "./merge";
-import { alive, type Doc, emptyDoc } from "./model";
+import { alive, type Doc, emptyDoc, type Place } from "./model";
 import { eraseAll, restoreBackup, undoErase } from "./reset";
 
 function sample(): Doc {
@@ -46,6 +46,23 @@ describe("eraseAll", () => {
     expect(out.places.p1?.deletedAt).toBe(100);
     // An older tombstone keeps its own date.
     expect(out.places.gone?.deletedAt).toBe(2);
+  });
+
+  test("keeps the ids and the dates only, nothing of what was erased", () => {
+    const before = sample();
+    delete before.places.gone;
+    before.places.p1 = {
+      ...before.places.p1,
+      note: "Door code",
+      url: "https://a.example",
+    } as Place;
+    const text = JSON.stringify(eraseAll(before, 100, starter()));
+    for (const s of ["Somewhere", "Door code", "a.example", "48.8", "Mine", "Trip"]) {
+      expect(text.split(s)).toHaveLength(1);
+    }
+    // An earlier version drops a place without coordinates, and would bring the live one back.
+    const p1 = JSON.parse(text).places.p1;
+    expect([p1.lat, p1.lng]).toEqual([0, 0]);
   });
 
   test("wins over the copy a sync or another tab still holds", () => {

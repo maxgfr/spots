@@ -6,7 +6,7 @@
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
-import { exportBackup, parseBackup } from "../import/backup";
+import { exportBackup, parseBackup, parseOwnFile } from "../import/backup";
 import { alive } from "../store/model";
 import { doc, restoreIn } from "../store/store";
 import type { ImportCounts } from "./repoBackup";
@@ -86,7 +86,7 @@ function notABackup(): S3Error {
  */
 export async function exportToS3(l: S3Link): Promise<string> {
   const current = await getObject(l, l);
-  if (current?.content.trim() && !parseBackup(current.content)) throw notABackup();
+  if (current?.content.trim() && !parseOwnFile(current.content)) throw notABackup();
   return putObject(l, l, exportBackup(doc.value, Date.now()));
 }
 
@@ -119,7 +119,7 @@ export async function setUpS3(
   if (!accessKeyId || !secretAccessKey) throw new S3Error("auth", "Both keys are needed");
   const l: S3Link = { ...cleanTarget(target), accessKeyId, secretAccessKey };
   const file = await getObject(l, l);
-  if (file?.content.trim() && !parseBackup(file.content)) throw notABackup();
+  if (file?.content.trim() && !parseOwnFile(file.content)) throw notABackup();
   const exported = !file?.content.trim();
   if (exported) await putObject(l, l, exportBackup(doc.value, Date.now()));
   await saveS3Target(l);

@@ -240,3 +240,158 @@ test("changing the language leaves the tags of the notebook as they are", async 
   await page.waitForTimeout(500);
   expect(await names()).toEqual(before);
 });
+
+test("a place pinned before the notebook could be read is there at the next opening", async ({
+  page,
+}) => {
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await page.goto("./");
+  await expect(rows(page)).toHaveCount(1);
+  // The database gives no answer at the next opening, and nobody waits long enough to give up.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("stuck")) return;
+    sessionStorage.setItem("stuck", "1");
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args: [string, number?]) {
+      return args[0] === "spots" ? ({} as IDBOpenDBRequest) : open.apply(this, args);
+    };
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number) =>
+      ms === 3000 ? 0 : later(run, ms)) as typeof window.setTimeout;
+  });
+  await page.reload();
+  await pinBySearch(page, "syndicat", /Le Syndicat/);
+  await expect(page.getByRole("heading", { level: 1, name: "Le Syndicat" })).toBeVisible();
+  await page.goto("./");
+  await page.reload();
+  await expect(rows(page)).toHaveCount(2);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(2);
+});
+
+/** IndexedDB refuses every write: the notebook falls back to localStorage. */
+function refuseDatabase() {
+  IDBObjectStore.prototype.put = () => {
+    throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  };
+}
+
+test("two tabs on the fallback storage that cannot hear each other keep both places", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(refuseDatabase);
+  await context.addInitScript(() => {
+    (window as unknown as { BroadcastChannel: unknown }).BroadcastChannel = undefined;
+  });
+  const second = await context.newPage();
+  await fakeGeocoder(second);
+  await english(second);
+  await page.goto("./");
+  await second.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await expect(page.getByRole("heading", { level: 1, name: "Le Petit Cambodge" })).toBeVisible();
+  await pinBySearch(second, "syndicat", /Le Syndicat/);
+  await expect(second.getByRole("heading", { level: 1, name: "Le Syndicat" })).toBeVisible();
+  const kept = () => second.evaluate(() => localStorage.getItem("spots:v1") ?? "");
+  await expect.poll(kept).toContain("Le Syndicat");
+  expect(await kept()).toContain("Le Petit Cambodge");
+  const third = await context.newPage();
+  await english(third);
+  await third.goto("./");
+  await expect(rows(third)).toHaveCount(2);
+});
+
+test("two tabs on the fallback storage settle instead of answering each other", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(refuseDatabase);
+  await context.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    const w = window as unknown as { saves: number };
+    w.saves = 0;
+    Storage.prototype.setItem = function (...args) {
+      if (args[0] === "spots:v1") w.saves++;
+      return set.apply(this, args);
+    };
+  });
+  const second = await context.newPage();
+  await english(second);
+  await page.goto("./");
+  await second.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await expect(rows(second)).toHaveCount(1);
+  const saves = async () => {
+    const one = (p: Page) => p.evaluate(() => (window as unknown as { saves: number }).saves);
+    return (await one(page)) + (await one(second));
+  };
+  await page.waitForTimeout(1000);
+  const settled = await saves();
+  await page.waitForTimeout(1000);
+  expect(await saves()).toBe(settled);
+});
+
+test("a second search while pinning starts its own form, and keeps the first one", async ({
+  page,
+}) => {
+  const search = page.getByPlaceholder("Search a place, paste a link…");
+  await page.goto("./");
+  await search.fill("syndicat");
+  await page.getByRole("button", { name: /Le Syndicat/ }).click();
+  await page.getByLabel("Note").fill("Cocktails");
+  await search.fill("holybelly");
+  await page
+    .getByRole("button", { name: /Holybelly/ })
+    .first()
+    .click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Holybelly");
+  await expect(page.getByLabel("Note")).toHaveValue("");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Le Syndicat");
+  await expect(page.locator("label", { hasText: "Address" }).locator("input")).toHaveValue(
+    /Faubourg/,
+  );
+  await expect(page.getByLabel("Note")).toHaveValue("Cocktails");
+  await page.getByRole("button", { name: "Pin it" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Le Syndicat" })).toBeVisible();
+  await expect(page.getByText("Rue du Faubourg").first()).toBeVisible();
+});
+
+test("a list too long for a link says so instead of losing its end", async ({ page }) => {
+  const places = Array.from({ length: 2001 }, (_, i) => ({
+    id: `p${i}`,
+    name: `Place ${i}`,
+    lat: 48 + i / 10_000,
+    lng: 2,
+    listIds: ["l"],
+  }));
+  await page.goto("./");
+  await importBackups(page, {
+    name: "spots.json",
+    buffer: backup(places, [{ id: "l", name: "Everything" }]),
+  });
+  await expect(page.getByText("2001 places added")).toBeVisible();
+  await page.goto("./#/list/l");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "2000 places at most, and this list has 2001",
+  );
+  await expect(page.getByRole("button", { name: "Copy the link" })).toHaveCount(0);
+});
+
+test("a saved list imported from Google gathers the places already pinned", async ({ page }) => {
+  await page.goto("./");
+  await pinBySearch(page, "holybelly", /Holybelly/);
+  await page.goto("./#/import");
+  const csv = "Title,Note,URL,Comment\nHolybelly,,https://www.google.com/maps/place/Holybelly,\n";
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: "Breakfast.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.goto("./#/lists");
+  await page.getByRole("button", { name: /Breakfast/ }).click();
+  await expect(page.getByRole("heading", { name: "Breakfast" })).toBeVisible();
+  await expect(rows(page)).toHaveCount(1);
+});

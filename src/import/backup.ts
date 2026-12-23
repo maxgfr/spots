@@ -4,7 +4,7 @@
  * normalizeDoc, since the file may have been edited by hand or come from elsewhere.
  */
 
-import { normalizeDoc } from "../store/merge";
+import { isBareDoc, normalizeDoc } from "../store/merge";
 import type { Doc } from "../store/model";
 
 export interface Backup {
@@ -21,14 +21,29 @@ export function exportBackup(doc: Doc, now: number): string {
   return `${JSON.stringify(backup, null, 2)}\n`;
 }
 
-/** The doc in a backup file (or in a bare Doc JSON); null when the text is neither. */
-export function parseBackup(text: string): Doc | null {
-  let raw: unknown;
+function parseJson(text: string): unknown {
   try {
-    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
     return null;
   }
+}
+
+/**
+ * The doc in a file that is about to be written over: only what spots itself wrote (a backup, a
+ * sync file or a bare Doc) counts as one. Null for anything else, which must be left alone.
+ */
+export function parseOwnFile(text: string): Doc | null {
+  const raw = parseJson(text);
+  if (raw === null || typeof raw !== "object") return null;
+  if ("app" in raw) return parseBackup(text);
+  const inner = "doc" in raw ? raw.doc : raw;
+  return isBareDoc(inner) ? normalizeDoc(inner) : null;
+}
+
+/** The doc in a backup file (or in a bare Doc JSON); null when the text is neither. */
+export function parseBackup(text: string): Doc | null {
+  const raw = parseJson(text);
   if (raw !== null && typeof raw === "object" && "app" in raw) {
     const envelope = raw as Record<string, unknown>;
     if (envelope.app !== "spots" || envelope.version !== 1) return null;

@@ -6,7 +6,7 @@ import { useEffect, useState } from "preact/hooks";
 import { aiLabel } from "../../ai/settings";
 import { fmt, LANGS, type Lang, l, lang, plural, setLang, tr } from "../../i18n";
 import { mapRef } from "../../map/MapView";
-import { keepArea, MAX_TILES } from "../../offline/keep";
+import { type KeepResult, keepArea, keepOutcome, MAX_TILES } from "../../offline/keep";
 import { lists, places, resetNotebook, storageError, undoReset } from "../../store/store";
 import { link } from "../../sync/sync";
 import { Icon, type IconName } from "../../ui/icons";
@@ -95,6 +95,20 @@ function Reset() {
   );
 }
 
+/** What to say once every tile was asked for. */
+const KEPT: Record<ReturnType<typeof keepOutcome>, ReturnType<typeof l>> = {
+  kept: l("This area works offline now", "Cette zone fonctionne hors ligne"),
+  few: l("Area kept, with a few tiles missing", "Zone gardée, avec quelques tuiles manquantes"),
+  holes: l(
+    "Area only partly kept: {n} of {total} tiles are missing. Try again with a better connection.",
+    "Zone gardée en partie seulement : il manque {n} tuiles sur {total}. Réessaie avec une meilleure connexion.",
+  ),
+  failed: l(
+    "This area was not kept: no tile could be downloaded and stored. Check your connection and the space left, then try again.",
+    "Cette zone n'a pas été gardée : aucune tuile n'a pu être téléchargée et stockée. Vérifie ta connexion et l'espace libre, puis réessaie.",
+  ),
+};
+
 export function Menu() {
   const [keeping, setKeeping] = useState<{ done: number; total: number } | null>(null);
   useEffect(() => {
@@ -105,18 +119,16 @@ export function Menu() {
     const map = mapRef.value;
     if (!map) return;
     setKeeping({ done: 0, total: 0 });
-    const res = await keepArea(map, (done, total) => setKeeping({ done, total }));
+    // Offline, the map's own description cannot be read either: nothing was kept.
+    const res = await keepArea(map, (done, total) => setKeeping({ done, total })).catch(
+      (): KeepResult => ({ ok: true, total: 1, failed: 1 }),
+    );
     setKeeping(null);
     if (res.ok) {
       toast(
-        res.failed > 0
-          ? tr(
-              l(
-                "Area kept, with a few tiles missing",
-                "Zone gardée, avec quelques tuiles manquantes",
-              ),
-            )
-          : tr(l("This area works offline now", "Cette zone fonctionne hors ligne")),
+        fmt(KEPT[keepOutcome(res.total, res.failed)], { n: res.failed, total: res.total }),
+        undefined,
+        res.failed > 0 ? 8000 : undefined,
       );
     } else if (res.reason === "too-big") {
       toast(
