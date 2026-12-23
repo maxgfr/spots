@@ -175,6 +175,35 @@ describe("parseSavedListCsv", () => {
     ]);
   });
 
+  test("column names in the account's language, with a Tags column", () => {
+    const csv = [
+      "Titre,Note,URL,Tags,Commentaire",
+      ",,,,",
+      "Le Syndicat,Cocktails,https://www.google.com/maps/place/Le+Syndicat/data=!4m2,,Bruyant",
+      "",
+    ].join("\n");
+    expect(parseSavedListCsv(csv)).toEqual([
+      {
+        name: "Le Syndicat",
+        address: "",
+        note: "Cocktails\nBruyant",
+        url: "https://www.google.com/maps/place/Le+Syndicat/data=!4m2",
+      },
+    ]);
+    expect(
+      parseSavedListCsv("Titel,Notiz,URL,Kommentar\nTen Belles,,https://x.test/,").map(
+        (p) => p.name,
+      ),
+    ).toEqual(["Ten Belles"]);
+  });
+
+  test("a list with a description, written above the header", () => {
+    const csv = "Our week in Lisbon\n\nTitle,Note,URL,Comment\n\nTen Belles,Flat white,,\n";
+    expect(parseSavedListCsv(csv)).toEqual([
+      { name: "Ten Belles", address: "", note: "Flat white" },
+    ]);
+  });
+
   test("no Title column", () => {
     expect(parseSavedListCsv("Name,URL\nx,y")).toEqual([]);
     expect(parseSavedListCsv("")).toEqual([]);

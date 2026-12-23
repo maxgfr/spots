@@ -125,18 +125,23 @@ export function parseSavedPlaces(json: unknown): TakeoutPlace[] {
   return out;
 }
 
-/** The places of a Takeout saved list CSV (Title, Note, URL, [Tags,] Comment). */
+/**
+ * The places of a Takeout saved list CSV: Title, Note, URL, [Tags,] Comment. Google writes these
+ * names in the account's language ("Titre,Note,URL,Tags,Commentaire"), all but URL, so the others
+ * are taken from their place around it. A list with a description has it above the header.
+ */
 export function parseSavedListCsv(csv: string): TakeoutPlace[] {
   const rows = parseCsv(csv).filter((row) => row.some((cell) => cell.trim() !== ""));
-  const header = rows.shift();
-  if (!header) return [];
-  const columns = header.map((h) => h.trim().toLowerCase());
-  const col = (name: string) => columns.indexOf(name);
-  const title = col("title");
-  if (title < 0) return [];
-  const noteCol = col("note");
-  const urlCol = col("url");
-  const commentCol = col("comment");
+  const names = rows.slice(0, 10).map((row) => row.map((h) => h.trim().toLowerCase()));
+  const at = names.findIndex((row) => row.includes("title") || row[2] === "url");
+  const columns = names[at];
+  if (!columns) return [];
+  rows.splice(0, at + 1);
+  const localized = !columns.includes("title");
+  const title = localized ? 0 : columns.indexOf("title");
+  const noteCol = localized ? 1 : columns.indexOf("note");
+  const urlCol = columns.indexOf("url");
+  const commentCol = localized ? columns.length - 1 : columns.indexOf("comment");
   const cell = (row: string[], index: number) => (index < 0 ? "" : text(row[index]));
 
   const out: TakeoutPlace[] = [];
@@ -149,7 +154,7 @@ export function parseSavedListCsv(csv: string): TakeoutPlace[] {
       link?.lat !== undefined && link.lng !== undefined
         ? { lat: link.lat, lng: link.lng }
         : undefined;
-    const note = joinNotes(cell(row, noteCol), cell(row, commentCol));
+    const note = joinNotes(cell(row, noteCol), commentCol === urlCol ? "" : cell(row, commentCol));
     out.push(place(name, "", note, url, position));
   }
   return out;
