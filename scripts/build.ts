@@ -9,7 +9,8 @@
  * open to https because the map tiles, the geocoder, GitHub and the AI
  * provider the user picks (any https endpoint, or a local server) are reached
  * from the page. The build fails if index.html has an inline script or a
- * reference to another origin.
+ * reference to another origin, the canonical address and the structured data
+ * for search engines excepted: the browser neither runs nor loads them.
  */
 import { createHash } from "node:crypto";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -30,9 +31,6 @@ export const CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
-
-const DESCRIPTION =
-  "Pin places on a map and keep them in your browser: tags, lists shared by link, Google Maps import, offline map, optional sync through your own private GitHub Gist. No account, no server, no API key.";
 
 /** Hosts whose responses the service worker keeps for the map to work offline. */
 export const TILE_HOST = "tiles.openfreemap.org";
@@ -65,15 +63,13 @@ export function fontsCss(): string {
   ).join("\n");
 }
 
+/** What the page needs to run. What describes it (title, description, preview) is in index.html. */
 function headInject(): string {
   return [
     `<meta http-equiv="Content-Security-Policy" content="${CSP}" />`,
     `<meta name="referrer" content="no-referrer" />`,
     `<meta name="color-scheme" content="light dark" />`,
     `<meta name="theme-color" content="#1f3fa8" />`,
-    `<meta name="description" content="${DESCRIPTION}" />`,
-    `<meta property="og:title" content="spots" />`,
-    `<meta property="og:description" content="${DESCRIPTION}" />`,
     `<link rel="icon" href="./icon.svg" type="image/svg+xml" />`,
     // iOS does not take an SVG for the home screen.
     `<link rel="apple-touch-icon" href="./apple-touch-icon.png" />`,
@@ -104,16 +100,32 @@ async function listFiles(dir: string, base = dir): Promise<string[]> {
   return out.sort();
 }
 
+/** The site's own address, given to search engines: the one other origin index.html may name. */
+const CANONICAL = /<link rel="canonical" href="https:\/\/spots\.maxgfr\.fr\/" ?\/?>/;
+
+/**
+ * Pages and files for search engines, and the page that brings the data over from the former
+ * address: always read from the site, never kept for offline use.
+ */
+export function onlineOnly(file: string): boolean {
+  return /^(?:move\.html|about\/.*|robots\.txt|sitemap\.xml|og\.png)$/.test(file);
+}
+
 /** Throws if the HTML has an inline script, inline handler, inline style or external URL. */
 export function auditHtml(html: string, page = "index.html"): void {
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
     const attrs = m[1] ?? "";
     const body = (m[2] ?? "").trim();
+    // Structured data is not a script: it must be JSON, and the browser does not run it.
+    if (attrs.trim() === 'type="application/ld+json"') {
+      JSON.parse(body);
+      continue;
+    }
     if (!/\bsrc\s*=/.test(attrs) || body.length > 0) fail(`inline <script> found in ${page}`);
   }
   if (/\son[a-z]+\s*=/i.test(html)) fail(`inline event handler found in ${page}`);
   if (/<style\b/i.test(html)) fail(`inline <style> found in ${page}`);
-  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
+  for (const m of html.replace(CANONICAL, "").matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in ${page}: ${url}`);
     if (url.startsWith("/"))
@@ -306,10 +318,9 @@ export async function build(opts: BuildOptions = {}): Promise<{ outdir: string; 
   await writeFile(path, html);
 
   // 4. The service worker, over everything else (source maps excepted, the AI model catalog
-  // fallback, which only AI users download, and the page that brings the data over from the
-  // former address, which is always read from the site).
+  // fallback, which only AI users download, and what is always read from the site).
   const files = (await listFiles(outdir)).filter(
-    (f) => f !== "index.html" && !f.endsWith(".map") && f !== "models.json" && f !== "move.html",
+    (f) => f !== "index.html" && !f.endsWith(".map") && f !== "models.json" && !onlineOnly(f),
   );
   const hash = createHash("sha256");
   for (const f of [...files, "index.html"]) hash.update(f).update(await readFile(join(outdir, f)));

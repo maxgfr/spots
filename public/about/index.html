@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>About spots, a personal map of the places you like</title>
+<meta name="description" content="How to save places with spots, bring your lists over from Google Maps, share a trip by link, use the map offline, and what is sent when you search or sync.">
+<link rel="canonical" href="https://spots.maxgfr.fr/about/">
+<link rel="alternate" hreflang="en" href="https://spots.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://spots.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://spots.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="spots">
+<meta property="og:title" content="About spots, a personal map of the places you like">
+<meta property="og:description" content="How to save places with spots, bring your lists over from Google Maps, share a trip by link, use the map offline, and what is sent when you search or sync.">
+<meta property="og:url" content="https://spots.maxgfr.fr/about/">
+<meta property="og:image" content="https://spots.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"spots","url":"https://spots.maxgfr.fr/","description":"How to save places with spots, bring your lists over from Google Maps, share a trip by link, use the map offline, and what is sent when you search or sync.","image":"https://spots.maxgfr.fr/og.png","applicationCategory":"TravelApplication","operatingSystem":"Any","inLanguage":["en","fr"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/spots","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#1f3fa8;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#1f3fa8 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../icon.svg" alt="" width="40" height="40"><a class="name" href="../">spots</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
+<main>
+<h1>A notebook for places, drawn on a map</h1>
+<p>spots is where the restaurant a friend mentioned ends up, instead of a note you never read again. Each place becomes a label on a map, coloured by its tag: food, coffee, sights, or whatever you decide.</p>
+<p>The app opens in the browser of a phone or a computer. There is nobody to follow and no reviews to read; it only holds what you put in it.</p>
+<p><a class="open" href="../">Open spots</a></p>
+<h2>Saving a place</h2>
+<p>Search for its name, paste a link from Google Maps, Apple Maps or OpenStreetMap, press the map for a moment, or pin the spot where you are standing. A place can be to try, visited or a favourite, and its label changes accordingly. Add a note if there is a dish to remember.</p>
+<h2>Coming from Google Maps</h2>
+<p>Ask Google Takeout for your saved places, then give the zip file to spots. Starred places and lists come in, and lists stay lists. The file is read in your browser. Places exported without coordinates are looked up by name, so check the ones with a common name. A Mapstr export can be imported too.</p>
+<h2>A list for a trip</h2>
+<p>Put the places of a city in a list, show it alone on the map and send it as a link. The list is written in the link. It is compressed and not encrypted, so anybody who has the link can read it and copy it to their own map.</p>
+<h2>Offline and on several devices</h2>
+<p>The map keeps the areas you have looked at, and you can store a district before leaving. To have the same places on your phone and your computer, connect a private GitHub repository of yours; the phone joins by scanning a code. This takes a few minutes to set up and a GitHub account.</p>
+<h2>What leaves your device</h2>
+<p>Your places are saved in your browser. The map images come from OpenFreeMap, so that service sees which area you look at. Searches go to Photon and Nominatim, two services built on OpenStreetMap. If you turn on sync or the optional AI, the data also goes to your GitHub or to the AI provider you picked. There is no tracking.</p>
+<h2>Questions</h2>
+<h3>Will I lose my places if I clear my browser?</h3>
+<p>Yes, unless sync is on or you saved a backup file. Both are in the menu.</p>
+<h3>Does it give directions?</h3>
+<p>No. It remembers places. For a route, its sister app ways, or the map app of your phone, does the job.</p>
+<h3>Why can&#x27;t I find a shop?</h3>
+<p>The search uses OpenStreetMap, where recent or small shops may be missing. Paste a link or press the map to add it.</p>
+<h3>What is the AI for?</h3>
+<p>It can read a message or an article and pin the places named in it, or answer a question from your own places. It needs a key from a provider, or a local model, and everything else works without it.</p>
+<h3>Is it free?</h3>
+<p>Yes, and the source code is public. The app speaks English and French.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/spots">Source code on GitHub</a>. Made by <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Other apps: <a href="https://ways.maxgfr.fr/">ways</a>, <a href="https://terravia.maxgfr.fr/">Terravia</a>, <a href="https://loyalty-card-vault.maxgfr.fr/">Loyalty Card Vault</a>, <a href="https://slotmatch.maxgfr.fr/">slotmatch</a>.</p>
+</footer>
+</body>
+</html>

@@ -292,6 +292,14 @@ export function Menu() {
           · © OpenMapTiles ·{" "}
           <a href="https://github.com/maxgfr/spots" target="_blank" rel="noopener noreferrer">
             {tr(l("Source code", "Code source"))}
+          </a>{" "}
+          ·{" "}
+          <a
+            href={lang.value === "fr" ? "./about/fr/" : "./about/"}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {tr(l("About spots", "À propos de spots"))}
           </a>
         </p>
       </div>

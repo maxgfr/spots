@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { auditHtml, CSP, fontsCss, serviceWorker } from "./build";
+import { auditHtml, CSP, fontsCss, onlineOnly, serviceWorker } from "./build";
 
 describe("build", () => {
   test("the CSP loads code, styles and fonts from the site only", () => {
@@ -19,6 +19,23 @@ describe("build", () => {
     expect(() => auditHtml('<script src="https://cdn.example/x.js"></script>')).toThrow();
     expect(() => auditHtml('<link href="/abs.css" />')).toThrow();
     expect(() => auditHtml('<script type="module" src="./index.js"></script>')).not.toThrow();
+  });
+
+  test("auditHtml takes the site's own address and structured data, and nothing near them", () => {
+    const canonical = (href: string) => `<link rel="canonical" href="${href}" />`;
+    const data = (body: string) => `<script type="application/ld+json">${body}</script>`;
+    expect(() => auditHtml(canonical("https://spots.maxgfr.fr/"))).not.toThrow();
+    expect(() => auditHtml(canonical("https://spots.maxgfr.fr.example/"))).toThrow();
+    expect(() => auditHtml('<link rel="icon" href="https://spots.maxgfr.fr/" />')).toThrow();
+    expect(() => auditHtml(data('{"@type":"WebApplication"}'))).not.toThrow();
+    expect(() => auditHtml(data("alert(1)"))).toThrow();
+  });
+
+  test("what search engines read is never kept by the service worker", () => {
+    for (const f of ["about/index.html", "about/fr/index.html", "robots.txt", "og.png"]) {
+      expect(onlineOnly(f)).toBe(true);
+    }
+    expect(onlineOnly("icon.svg")).toBe(false);
   });
 
   test("the service worker precaches the files and keeps map tiles", () => {
