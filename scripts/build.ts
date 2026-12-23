@@ -75,6 +75,8 @@ function headInject(): string {
     `<meta property="og:title" content="spots" />`,
     `<meta property="og:description" content="${DESCRIPTION}" />`,
     `<link rel="icon" href="./icon.svg" type="image/svg+xml" />`,
+    // iOS does not take an SVG for the home screen.
+    `<link rel="apple-touch-icon" href="./apple-touch-icon.png" />`,
     `<link rel="manifest" href="./manifest.webmanifest" />`,
     ...["barlow-condensed-latin-800-normal.woff2", "figtree-latin-400-normal.woff2"].map(
       (f) => `<link rel="preload" href="./fonts/${f}" as="font" type="font/woff2" crossorigin />`,
@@ -131,12 +133,15 @@ const TILES = "spots-tiles";
 const KEPT = "spots-tiles-kept";
 const MAX_TILES = 4000;
 const FILES = ${JSON.stringify(["./", ...files.map((f) => `./${f}`)])};
+// Straight from the network: the browser's own cache may still hold the last version's page, whose
+// scripts are gone, for ten minutes after a release.
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   const claimed = caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k.startsWith("spots-") && k !== CACHE && k !== TILES && k !== KEPT).map((k) => caches.delete(k))))
+    // The version before stays, for the pages still open on it: they load some scripts late.
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith("spots-") && k !== CACHE && k !== TILES && k !== KEPT).slice(0, -1).map((k) => caches.delete(k))))
     .then(() => self.clients.claim());
   e.waitUntil(claimed);
   // A pairing link opened in an older version that does not know it (that version keeps it in
@@ -196,7 +201,10 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   // Only spots' own cache: every page of maxgfr.github.io shares this origin's Cache Storage.
   e.respondWith(
-    caches.match(e.request, { cacheName: CACHE, ignoreSearch: true }).then((hit) => hit || fetch(e.request)),
+    caches.match(e.request, { cacheName: CACHE, ignoreSearch: true })
+      // A script of the version before, whose name carries its content.
+      .then((hit) => hit || (url.pathname.includes("/assets/") ? caches.match(e.request) : undefined))
+      .then((hit) => hit || fetch(e.request)),
   );
 });
 // "Keep this area offline": the page sends tile URLs, the worker stores them and reports progress.
