@@ -9,14 +9,7 @@ export type PlaceState = "try" | "visited" | "favorite";
 
 /** Where a place came from. */
 export type PlaceSource =
-  | "search"
-  | "map"
-  | "link"
-  | "google"
-  | "mapstr"
-  | "ai"
-  | "share"
-  | "import";
+  "search" | "map" | "link" | "google" | "mapstr" | "ai" | "share" | "import";
 
 export interface Place {
   id: string;

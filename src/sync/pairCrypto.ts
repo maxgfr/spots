@@ -23,8 +23,7 @@ export type PairCryptoRequest =
   | { op: "open"; code: string; bytes: Uint8Array };
 
 export type PairCryptoResponse =
-  | { op: "create"; code: string; bytes: Uint8Array }
-  | { op: "open"; plain: Uint8Array | null };
+  { op: "create"; code: string; bytes: Uint8Array } | { op: "open"; plain: Uint8Array | null };
 
 /** The additional data of a version 2 payload: `ctx("spots/v2/pairing", salt)`. */
 export function pairAad(salt: Uint8Array): Uint8Array {
