@@ -104,7 +104,7 @@ test("an older version's notebook and GitHub link move out of localStorage, the 
   await other.close();
 });
 
-test("a full storage (every maxgfr.github.io page shares it) says the notebook is not kept", async ({
+test("a full storage (the whole origin shares it) says the notebook is not kept", async ({
   page,
 }) => {
   await page.addInitScript(() => {

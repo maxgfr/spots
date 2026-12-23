@@ -28,7 +28,7 @@ test("a phone joins the sync by scanning the QR code and typing its code", async
   await expect(qr).toBeVisible();
   const url = (await qr.getAttribute("data-url")) ?? "";
   const code = (await page.locator(".pair-code").textContent()) ?? "";
-  expect(url).toMatch(/^http:\/\/localhost:4317\/spots\/#pair=[\w-]+$/);
+  expect(url).toMatch(/^http:\/\/localhost:4317\/#pair=[\w-]+$/);
   expect(url).not.toContain("good-token");
   expect(code).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
 

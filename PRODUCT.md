@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Bun (Bun.build, bun test), Preact with @preact/signals, TypeScript, Biome, Playwright; MapLibre GL with OpenFreeMap vector tiles. Same conventions as the author's other Bun app (maxgfr/toolbelt). Hosted on GitHub Pages at https://maxgfr.github.io/spots/, no backend.
+Bun (Bun.build, bun test), Preact with @preact/signals, TypeScript, Biome, Playwright; MapLibre GL with OpenFreeMap vector tiles. Same conventions as the author's other Bun app (maxgfr/toolbelt). Hosted on GitHub Pages at https://spots.maxgfr.fr/, no backend.
 
 ## Users
 

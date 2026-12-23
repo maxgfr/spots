@@ -25,8 +25,8 @@ type Prefs = Partial<Omit<S3Link, "secretAccessKey">>;
 
 /**
  * The secret key encrypted at rest by llm-connect's secureStorage (XChaCha20-Poly1305 via pqbox,
- * under a random key kept in IndexedDB), the rest beside it. Every page of maxgfr.github.io
- * can read this origin's storage, the key included: this keeps the secret key out of clear text,
+ * under a random key kept in IndexedDB), the rest beside it. Any page of
+ * this origin can read its storage, the key included: this keeps the secret key out of clear text,
  * not away from script on the origin.
  */
 const vault = secureStorage<Prefs>({ prefsKey: "spots:s3", dbName: "spots-s3" });

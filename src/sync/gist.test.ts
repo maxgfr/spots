@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { findGist, GIST_DESCRIPTION, GIST_FILE, readGist } from "./gist";
+import { FORMER_GIST_DESCRIPTION, findGist, GIST_DESCRIPTION, GIST_FILE, readGist } from "./gist";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -23,6 +23,13 @@ test("a public gist is never taken for the user's secret one", async () => {
   expect(await findGist("t")).toEqual({ id: "secret", publicId: null });
   answer([]);
   expect(await findGist("t")).toEqual({ id: null, publicId: null });
+});
+
+test("a gist made at the former address is still the user's", async () => {
+  answer([gist("other", false, "spots, a test"), gist("former", false, FORMER_GIST_DESCRIPTION)]);
+  expect(await findGist("t")).toEqual({ id: "former", publicId: null });
+  answer([gist("former", false, FORMER_GIST_DESCRIPTION), gist("now", false)]);
+  expect(await findGist("t")).toEqual({ id: "now", publicId: null });
 });
 
 test("reading a gist says who can read it", async () => {

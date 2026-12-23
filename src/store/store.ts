@@ -4,7 +4,7 @@
  * `updatedAt`, so that a sync can merge two copies record by record. Another
  * tab writing the notebook is merged in through a BroadcastChannel.
  *
- * Every page of maxgfr.github.io shares this origin's storage, and its one
+ * On a github.io address every page shares the origin's storage, and its one
  * localStorage (a few MB for all of them) fills up: the notebook, which grows,
  * lives in IndexedDB. It used to live in localStorage under `spots:v1`; that
  * copy is merged in and removed once IndexedDB holds it, and is the fallback

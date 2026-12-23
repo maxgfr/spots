@@ -127,21 +127,25 @@ function readBackup(raw: unknown, syncToken: string): PairBackup | null {
   return typeof token === "string" && token ? { token, ...file } : null;
 }
 
+/** Where spots was before it had its own domain: a device still open there shows links to it. */
+const FORMER_BASE = "https://maxgfr.github.io/spots/";
+
 /**
  * The payload of a spots pairing link, or null when `input` is not one: a link to this app
- * (`base`, its address without the fragment) whose fragment is `#pair=<payload>`.
+ * (`base`, its address without the fragment, or its former address) whose fragment is
+ * `#pair=<payload>`.
  */
 export function readPairLink(input: string, base: string): string | null {
   let url: URL;
-  let app: URL;
+  let apps: URL[];
   try {
     url = new URL(input.trim());
-    app = new URL(base);
+    apps = [new URL(base), new URL(FORMER_BASE)];
   } catch {
     return null;
   }
-  const page = (p: string) => p.replace(/index\.html$/, "");
-  if (url.origin !== app.origin || page(url.pathname) !== page(app.pathname)) return null;
+  const page = (u: URL) => u.origin + u.pathname.replace(/index\.html$/, "");
+  if (!apps.some((app) => page(app) === page(url))) return null;
   const payload = url.hash.match(/^#pair=([A-Za-z0-9_-]+)$/)?.[1];
   return payload ?? null;
 }

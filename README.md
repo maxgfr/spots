@@ -4,7 +4,7 @@
 shops, sights, a friend's tip: each one becomes a label on your map, in the colour of its tag.
 No account, no server, no API key.
 
-**[Open spots → maxgfr.github.io/spots](https://maxgfr.github.io/spots/)**
+**[Open spots → spots.maxgfr.fr](https://spots.maxgfr.fr/)**
 
 - **Pin in seconds.** Search a place, paste a Google Maps, Apple Maps or OpenStreetMap link (or
   bare coordinates), press and hold the map, or pin where you stand. A found restaurant lands in
@@ -48,8 +48,8 @@ A strict Content-Security-Policy keeps every script, style and font to the site 
 no analytics and no tracking. The GitHub tokens, the S3 secret key and the AI key stay in this
 browser, encrypted at rest with XChaCha20-Poly1305 via [pqbox](https://github.com/maxgfr/pqbox)
 (llm-connect's `secureStorage`) under a random key kept in IndexedDB. That keeps them out of clear
-text in storage; it does not hide them from script running on this origin, which every project
-page of maxgfr.github.io shares, so the CSP is what guards them against injected code.
+text in storage; it does not hide them from script running on this origin, so the CSP is
+what guards them against injected code.
 
 ## Sync with GitHub
 
@@ -120,7 +120,7 @@ What stays outside pqbox's conventions:
 
 ```bash
 bun install
-bun run dev        # rebuilds on change, serves http://localhost:5173/spots/
+bun run dev        # rebuilds on change, serves http://localhost:5173/
 bun run test       # unit tests
 bun run test:e2e   # builds, then Playwright in Chromium
 bun run typecheck && bun run lint

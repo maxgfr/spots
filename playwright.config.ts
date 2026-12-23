@@ -7,12 +7,12 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
-    baseURL: "http://localhost:4317/spots/",
+    baseURL: "http://localhost:4317/",
     trace: "retain-on-failure",
   },
   webServer: {
     command: "bun scripts/serve.ts",
-    url: "http://localhost:4317/spots/",
+    url: "http://localhost:4317/",
     reuseExistingServer: !process.env.CI,
   },
   projects: [

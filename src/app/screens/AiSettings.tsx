@@ -136,8 +136,8 @@ export function AiSettings() {
           <p class="hint" style={{ margin: 0 }}>
             {tr(
               l(
-                "The server must accept requests from this site (for Ollama: OLLAMA_ORIGINS=https://maxgfr.github.io).",
-                "Le serveur doit accepter les requêtes de ce site (pour Ollama : OLLAMA_ORIGINS=https://maxgfr.github.io).",
+                "The server must accept requests from this site (for Ollama: OLLAMA_ORIGINS=https://spots.maxgfr.fr).",
+                "Le serveur doit accepter les requêtes de ce site (pour Ollama : OLLAMA_ORIGINS=https://spots.maxgfr.fr).",
               ),
             )}
           </p>

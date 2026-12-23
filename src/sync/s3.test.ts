@@ -194,9 +194,9 @@ describe("requests", () => {
 
 describe("bucket setup snippets", () => {
   test("CORS allows this origin only", () => {
-    expect(JSON.parse(corsConfig("https://maxgfr.github.io"))).toEqual([
+    expect(JSON.parse(corsConfig("https://spots.maxgfr.fr"))).toEqual([
       {
-        AllowedOrigins: ["https://maxgfr.github.io"],
+        AllowedOrigins: ["https://spots.maxgfr.fr"],
         AllowedMethods: ["GET", "PUT", "HEAD"],
         AllowedHeaders: ["*"],
         ExposeHeaders: ["ETag"],

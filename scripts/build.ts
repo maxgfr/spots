@@ -1,6 +1,6 @@
 /**
  * Production build: Bun.build on index.html with hashed chunks and relative
- * paths (the site lives under /spots/), a CSP injected into the page, the
+ * paths (it works at the root of its domain and from a folder), a CSP injected into the page, the
  * MapLibre worker copied beside it, and a service worker that
  * precaches every file and keeps the map tiles it has seen.
  *
@@ -116,7 +116,8 @@ export function auditHtml(html: string, page = "index.html"): void {
   for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
     const url = m[1] ?? "";
     if (/^(?:[a-z]+:)?\/\//i.test(url)) fail(`external URL in ${page}: ${url}`);
-    if (url.startsWith("/")) fail(`absolute path in ${page} (breaks the /spots/ base): ${url}`);
+    if (url.startsWith("/"))
+      fail(`absolute path in ${page} (breaks a copy served from a folder): ${url}`);
   }
 }
 
@@ -199,7 +200,7 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // Only spots' own cache: every page of maxgfr.github.io shares this origin's Cache Storage.
+  // Only spots' own cache: on a github.io address, every page shares the origin's Cache Storage.
   e.respondWith(
     caches.match(e.request, { cacheName: CACHE, ignoreSearch: true })
       // A script of the version before, whose name carries its content.
@@ -304,10 +305,11 @@ export async function build(opts: BuildOptions = {}): Promise<{ outdir: string; 
   auditHtml(html);
   await writeFile(path, html);
 
-  // 4. The service worker, over everything else (source maps excepted, and the AI model
-  // catalog fallback, which only AI users download).
+  // 4. The service worker, over everything else (source maps excepted, the AI model catalog
+  // fallback, which only AI users download, and the page that brings the data over from the
+  // former address, which is always read from the site).
   const files = (await listFiles(outdir)).filter(
-    (f) => f !== "index.html" && !f.endsWith(".map") && f !== "models.json",
+    (f) => f !== "index.html" && !f.endsWith(".map") && f !== "models.json" && f !== "move.html",
   );
   const hash = createHash("sha256");
   for (const f of [...files, "index.html"]) hash.update(f).update(await readFile(join(outdir, f)));

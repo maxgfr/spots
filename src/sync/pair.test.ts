@@ -20,7 +20,7 @@ import {
 import { newCode, pairAad, pairKey } from "./pairCrypto";
 import { PAIR_ARGON2ID } from "./pairFormat";
 
-const BASE = "https://maxgfr.github.io/spots/";
+const BASE = "https://spots.maxgfr.fr/";
 const NOW = 1_800_000_000_000;
 
 // Every pairing derives an Argon2id key (64 MiB, 3 passes): give the loops below some room.
@@ -350,6 +350,8 @@ describe("pairing links", () => {
     expect(readPairLink(`  ${url}\n`, BASE)).toBe(payload);
     expect(readPairLink(`${BASE}index.html#pair=${payload}`, BASE)).toBe(payload);
     expect(readPairLink(`${BASE}?from=qr#pair=${payload}`, BASE)).toBe(payload);
+    // A device still open at the former address.
+    expect(readPairLink(`https://maxgfr.github.io/spots/#pair=${payload}`, BASE)).toBe(payload);
     expect(
       readPairLink(`http://localhost:4317/spots/#pair=abc_-9`, "http://localhost:4317/spots/"),
     ).toBe("abc_-9");
@@ -361,6 +363,8 @@ describe("pairing links", () => {
       "ABCD-2345",
       "not a link",
       "https://example.com/spots/#pair=abc",
+      "http://spots.maxgfr.fr/#pair=abc",
+      "https://spots.maxgfr.fr/other/#pair=abc",
       "http://maxgfr.github.io/spots/#pair=abc",
       "https://maxgfr.github.io/other/#pair=abc",
       "https://maxgfr.github.io/#pair=abc",

@@ -7,11 +7,13 @@
 import { call, GitHubError, type GitHubErrorCode, whoami } from "./github";
 
 export const GIST_FILE = "spots.json";
-export const GIST_DESCRIPTION = "spots — my places (https://maxgfr.github.io/spots/)";
+export const GIST_DESCRIPTION = "spots — my places (https://spots.maxgfr.fr/)";
+/** The one written before spots had its own domain: those gists are still the user's. */
+export const FORMER_GIST_DESCRIPTION = "spots — my places (https://maxgfr.github.io/spots/)";
 
 /** The page that creates a token with the right permission. */
 export const TOKEN_URL =
-  "https://github.com/settings/personal-access-tokens/new?name=spots&description=Sync%20for%20maxgfr.github.io%2Fspots&expires_in=none&gists=write";
+  "https://github.com/settings/personal-access-tokens/new?name=spots&description=Sync%20for%20spots.maxgfr.fr&expires_in=none&gists=write";
 
 /** The former names, from when gists were the only backend. */
 export type GistErrorCode = GitHubErrorCode;
@@ -55,6 +57,7 @@ export async function findGist(
 function spotsGist(list: Gist[]): Gist | undefined {
   return (
     list.find((g) => g.files[GIST_FILE] && g.description === GIST_DESCRIPTION) ??
+    list.find((g) => g.files[GIST_FILE] && g.description === FORMER_GIST_DESCRIPTION) ??
     list.find((g) => g.files[GIST_FILE] && g.description?.startsWith("spots"))
   );
 }

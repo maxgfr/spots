@@ -160,7 +160,7 @@ test("a public gist is never taken for the secret one", async ({ page }) => {
   const github = fakeGitHub();
   const old = { version: 1, places: {}, tags: {}, lists: {} };
   const content = JSON.stringify({ app: "spots", version: 1, doc: old });
-  const description = "spots — my places (https://maxgfr.github.io/spots/)";
+  const description = "spots — my places (https://spots.maxgfr.fr/)";
   github.gists.set("open", { description, content, public: true });
   await github.attach(page);
   await page.goto("./");

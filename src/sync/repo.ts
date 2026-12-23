@@ -11,7 +11,7 @@ export const REPO_FILE = "spots.json";
 
 /** The page that creates a token that can read and write the contents of repositories. */
 export const REPO_TOKEN_URL =
-  "https://github.com/settings/personal-access-tokens/new?name=spots%20repo&description=Backup%20for%20maxgfr.github.io%2Fspots&expires_in=none&contents=write";
+  "https://github.com/settings/personal-access-tokens/new?name=spots%20repo&description=Backup%20for%20spots.maxgfr.fr&expires_in=none&contents=write";
 
 export interface RepoRef {
   owner: string;
