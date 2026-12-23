@@ -228,4 +228,9 @@ if (typeof window !== "undefined") {
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {}
   });
+  // The theme chosen in another tab holds here too: this one would write its own back over it
+  // when the map moves. Each tab keeps its own map view.
+  window.addEventListener("storage", (e) => {
+    if (e.key === PREFS_KEY && e.newValue) theme.value = readPrefs().theme;
+  });
 }
