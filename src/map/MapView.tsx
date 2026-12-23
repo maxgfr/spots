@@ -342,16 +342,25 @@ export function MapView() {
       paintNames(map, dark.value);
       mapRef.value = map;
 
+      // An import adds places one by one in the same breath: the map is drawn once for all of them.
+      let shown: Place[] | null = null;
+      const drawPlaces = () => {
+        const list = shown;
+        shown = null;
+        if (!list || mapRef.peek() !== map) return;
+        const fc = featureCollection(list);
+        Promise.all(
+          [...new Set(fc.features.map((f) => String(f.properties?.glyph)))].map((id: string) =>
+            ensureGlyph(map, id),
+          ),
+        ).catch(() => {});
+        (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(fc);
+      };
       disposers.push(
         effect(() => {
           const list = places.value.filter(passesFilters);
-          const fc = featureCollection(list);
-          Promise.all(
-            [...new Set(fc.features.map((f) => String(f.properties?.glyph)))].map((id: string) =>
-              ensureGlyph(map, id),
-            ),
-          ).catch(() => {});
-          (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(fc);
+          if (!shown) queueMicrotask(drawPlaces);
+          shown = list;
         }),
       );
 

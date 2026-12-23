@@ -19,10 +19,22 @@ export function findExisting(
   const address = foldName(imported.address);
   return places.find(
     (p) =>
-      foldName(p.name) === name &&
-      ((address !== "" && foldName(p.address) === address) ||
+      folded(p).name === name &&
+      ((address !== "" && folded(p).address === address) ||
         (at !== undefined && distanceMeters(p.lat, p.lng, at.lat, at.lng) < 50)),
   );
+}
+
+/** Folded once per place (a changed place is a new object): an import compares each with all. */
+const foldedPlaces = new WeakMap<Place, { name: string; address: string }>();
+
+function folded(p: Place): { name: string; address: string } {
+  let f = foldedPlaces.get(p);
+  if (!f) {
+    f = { name: foldName(p.name), address: foldName(p.address) };
+    foldedPlaces.set(p, f);
+  }
+  return f;
 }
 
 /** What an import knows of a place, its tags already resolved to ids. */
