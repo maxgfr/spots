@@ -18,6 +18,7 @@ import {
 } from "../../store/store";
 import { Icon } from "../../ui/icons";
 import { copyText, IconButton, ScreenHead, toast } from "../../ui/ui";
+import { downloadGpx } from "../backupFile";
 import { requestSnap } from "../Sheet";
 import { filterListId, go } from "../state";
 import { PlaceRow } from "./Home";
@@ -233,6 +234,16 @@ export function ListDetail({ id }: { id: string }) {
         >
           <Icon name="share" size={17} />
           {tr(l("Share", "Partager"))}
+        </button>
+        <button
+          type="button"
+          class="btn"
+          style={{ gridColumn: "1 / -1" }}
+          onClick={() => downloadGpx(list.name, inList)}
+          disabled={inList.length === 0}
+        >
+          <Icon name="download" size={17} />
+          {tr(l("Download for a map app (GPX)", "Télécharger pour une app de carte (GPX)"))}
         </button>
       </div>
       {tooMany && (

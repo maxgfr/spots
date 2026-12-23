@@ -1,5 +1,7 @@
-/** The notebook as a file to keep, from the menu, the import screen and the storage warning. */
+/** The notebook as a file: a backup to keep, or its places for another map app. */
 import { exportBackup } from "../import/backup";
+import { gpxName, toGpx } from "../share/gpx";
+import type { Place } from "../store/model";
 import { doc } from "../store/store";
 import { downloadText } from "../ui/ui";
 
@@ -12,4 +14,8 @@ export function backupName(now: Date): string {
 export function downloadBackup(): void {
   const now = new Date();
   downloadText(backupName(now), exportBackup(doc.value, now.getTime()));
+}
+
+export function downloadGpx(title: string, places: readonly Place[]): void {
+  downloadText(gpxName(title), toGpx(title, places, doc.value.tags), "application/gpx+xml");
 }

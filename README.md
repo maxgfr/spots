@@ -17,6 +17,8 @@ No account, no server, no API key.
   server sees); whoever opens it can add it to their own notebook.
 - **Bring your Google Maps saves.** Pick the Takeout zip as you get it: starred places and saved
   lists come in, lists stay lists, and places without coordinates are found by name.
+- **Take them to another map.** All your places, or one list, as a GPX file that Organic Maps,
+  OsmAnd, Google My Maps or a GPS can open (_Menu → Import & export_, or the page of the list).
 - **Works offline.** The app is cached after the first visit, the map keeps the areas you have
   seen, and _Keep this area offline_ stores a whole neighbourhood down to street level.
 - **Sync through your own GitHub.** Optional: your notebook is kept in one file of a private

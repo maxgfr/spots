@@ -12,7 +12,7 @@ import { foldName } from "../../share/share";
 import { places, tags } from "../../store/store";
 import { Icon } from "../../ui/icons";
 import { ScreenHead } from "../../ui/ui";
-import { downloadBackup } from "../backupFile";
+import { downloadBackup, downloadGpx } from "../backupFile";
 import {
   addFiles,
   type Batch,
@@ -280,6 +280,27 @@ export function Import() {
         </button>
         <RepoBackup />
         <S3Backup />
+      </div>
+
+      <div class="section stack" style={{ gap: "10px" }}>
+        <div class="label">{tr(l("For another map app", "Pour une autre app de carte"))}</div>
+        <p class="small muted" style={{ margin: 0 }}>
+          {tr(
+            l(
+              "Your places in one GPX file, which Organic Maps, OsmAnd, Google My Maps or a GPS can open. It holds names, addresses, notes, links and tags. A list has its own, on its page.",
+              "Tes lieux dans un fichier GPX, que savent ouvrir Organic Maps, OsmAnd, Google My Maps ou un GPS. Il contient noms, adresses, notes, liens et tags. Une liste a le sien, sur sa page.",
+            ),
+          )}
+        </p>
+        <button
+          type="button"
+          class="btn"
+          onClick={() => downloadGpx("spots", places.value)}
+          disabled={places.value.length === 0}
+        >
+          <Icon name="download" size={17} />
+          {tr(l("Download as GPX", "Télécharger en GPX"))}
+        </button>
       </div>
     </div>
   );

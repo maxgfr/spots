@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import { connect, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
@@ -186,6 +187,19 @@ test("a JSON backup goes out and comes back in another browser", async ({ page, 
   await fresh.goto("./");
   await expect(fresh.getByText("Le Petit Cambodge")).toBeVisible();
   await other.close();
+});
+
+test("a list goes out as a GPX file for another map app", async ({ page }) => {
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  await page.goto("./#/import");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download as GPX" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("spots.gpx");
+  const gpx = await readFile(await file.path(), "utf8");
+  expect(gpx).toContain('<wpt lat="48.8738" lon="2.3705">');
+  expect(gpx).toContain("<name>Le Petit Cambodge</name>");
 });
 
 test("a right click on the map pins what is there", async ({ page }) => {
