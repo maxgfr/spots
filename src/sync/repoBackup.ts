@@ -1,14 +1,14 @@
 /**
  * The JSON backup kept in a GitHub repository, on demand: "export" commits the
  * whole notebook to one file, "import" merges that file back in (the newer edit
- * of every record wins). Nothing runs in the background. The repository, the
+ * of every record wins, and what was deleted here since comes back). Nothing runs in the background. The repository, the
  * file and the token are remembered on this device, the token encrypted.
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
 import { exportBackup, parseBackup } from "../import/backup";
 import { alive } from "../store/model";
-import { doc, mergeIn } from "../store/store";
+import { doc, restoreIn } from "../store/store";
 import { GitHubError, whoami } from "./github";
 import type { PairBackup } from "./pair";
 import {
@@ -127,7 +127,7 @@ export async function importFromRepo(token: string, target: RepoTarget): Promise
   if (!file) throw new GitHubError("not-found", "The file is not in the repository");
   const backup = parseBackup(file.content);
   if (!backup) throw new GitHubError("not-a-backup", "The file is not a spots backup");
-  mergeIn(backup);
+  restoreIn(backup);
   return {
     places: alive(backup.places).length,
     lists: alive(backup.lists).length,

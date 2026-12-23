@@ -13,7 +13,7 @@ import {
   normalizeUrl,
 } from "../store/merge";
 import type { Doc, List, Place, PlaceState, Tag, TagColor } from "../store/model";
-import { alive, newId } from "../store/model";
+import { alive, newId, stampAfter } from "../store/model";
 
 export interface ShareTag {
   name: string;
@@ -314,7 +314,11 @@ export function importShare(
       );
     if (twin) {
       if (!twin.listIds.includes(list.id)) {
-        out.places[twin.id] = { ...twin, listIds: [...twin.listIds, list.id], updatedAt: now };
+        out.places[twin.id] = {
+          ...twin,
+          listIds: [...twin.listIds, list.id],
+          updatedAt: stampAfter(twin, now),
+        };
       }
       continue;
     }

@@ -7,6 +7,7 @@ import {
   type Notebook,
   parseRemote,
   REPO_SYNC_TRIES,
+  remoteNotebook,
   serialize,
   syncRepoFile,
 } from "./repoSync";
@@ -258,4 +259,12 @@ describe("checkRepo", () => {
     fakeRepo({ file: serialize(docWith("a")) });
     expect((await checkRepo("t", ref, "spots.json")).path).toBe("spots.json");
   });
+});
+
+test("a remote file that is not a readable notebook is never taken for an empty one", () => {
+  expect(remoteNotebook(null)).toBeNull();
+  expect(remoteNotebook(" \n")).toBeNull();
+  expect(remoteNotebook(serialize(emptyDoc()))).toEqual(emptyDoc());
+  expect(() => remoteNotebook('{"app":"spots","version":1,"doc":{"version":1,"pla')).toThrow();
+  expect(() => remoteNotebook('{"app":"spots","version":2,"doc":{"version":2}}')).toThrow();
 });

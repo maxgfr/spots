@@ -74,8 +74,8 @@ export const ERRORS: Record<string, Text> = {
     "Ce n'est pas un dépôt. Écris-le sous la forme propriétaire/dépôt, ou colle son lien GitHub.",
   ),
   "not-a-backup": l(
-    "The file spots.json in this repository is not a spots notebook, so sync leaves it alone. Rename it, or choose another repository.",
-    "Le fichier spots.json de ce dépôt n'est pas un carnet spots, la sync n'y touche donc pas. Renomme-le, ou choisis un autre dépôt.",
+    "The file spots.json in your gist is not a notebook this version can read, so sync leaves it alone. Reload the page to get the latest version, or rename the file on GitHub.",
+    "Le fichier spots.json de ton gist n'est pas un carnet que cette version sait lire, la sync n'y touche donc pas. Recharge la page pour avoir la dernière version, ou renomme le fichier sur GitHub.",
   ),
   conflict: l(
     "The file kept changing on GitHub during the sync. Press Sync now to try again.",
@@ -84,6 +84,10 @@ export const ERRORS: Record<string, Text> = {
 };
 
 const REPO_ERRORS: Record<string, Text> = {
+  "not-a-backup": l(
+    "The file spots.json in this repository is not a spots notebook, so sync leaves it alone. Rename it, or choose another repository.",
+    "Le fichier spots.json de ce dépôt n'est pas un carnet spots, la sync n'y touche donc pas. Renomme-le, ou choisis un autre dépôt.",
+  ),
   forbidden: l(
     "This token cannot write to the repository. Give it access to this repository, with Contents set to “Read and write”.",
     "Ce jeton ne peut pas écrire dans le dépôt. Donne-lui accès à ce dépôt, avec Contents sur « Read and write ».",

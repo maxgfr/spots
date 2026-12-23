@@ -15,9 +15,9 @@ import { parseRepo, REPO_FILE } from "./repo";
 import {
   checkRepo,
   type Notebook,
-  parseRemote,
   type RepoSyncLink,
   reconcile,
+  remoteNotebook,
   serialize,
   syncRepoFile,
 } from "./repoSync";
@@ -152,7 +152,7 @@ export function syncNow(): Promise<void> {
 }
 
 async function syncGist(l: GistLink): Promise<void> {
-  const remote = parseRemote(await readGist(l.token, l.gistId));
+  const remote = remoteNotebook(await readGist(l.token, l.gistId));
   const local = notebook.get();
   const { merged, push } = reconcile(local, remote, Date.now());
   notebook.set(merged, local);

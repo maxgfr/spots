@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { merge } from "./merge";
 import { alive, type Doc, emptyDoc } from "./model";
-import { eraseAll, undoErase } from "./reset";
+import { eraseAll, restoreBackup, undoErase } from "./reset";
 
 function sample(): Doc {
   const d = emptyDoc();
@@ -53,6 +53,35 @@ describe("eraseAll", () => {
     const merged = merge(eraseAll(before, 100, starter()), before);
     expect(alive(merged.places)).toEqual([]);
     expect(alive(merged.tags).map((t) => t.id)).toEqual(["s1"]);
+  });
+
+  test("wins over records stamped by a clock that runs ahead, and so does its undo", () => {
+    const before = sample();
+    for (const r of [before.places.p1, before.tags.t1, before.lists.l1]) if (r) r.updatedAt = 5000;
+    const erased = eraseAll(before, 100, starter());
+    expect(alive(merge(erased, before).places)).toEqual([]);
+    expect(alive(merge(erased, before).lists)).toEqual([]);
+    const undone = merge(undoErase(erased, before, 200), erased);
+    expect(alive(undone.places).map((p) => p.id)).toEqual(["p1"]);
+  });
+});
+
+describe("restoreBackup", () => {
+  test("brings back what was erased since, and keeps newer edits", () => {
+    const backup = sample();
+    const erased = eraseAll(sample(), 100, starter());
+    const out = restoreBackup(erased, backup, 200);
+    expect(alive(out.places).map((p) => p.id)).toEqual(["p1"]);
+    expect(alive(out.lists).map((x) => x.id)).toEqual(["l1"]);
+    expect(out.tags.t1?.deletedAt).toBeUndefined();
+    // It also wins over the deletion another device still holds.
+    expect(alive(merge(out, erased).places).map((p) => p.id)).toEqual(["p1"]);
+    // Deleted in the backup itself: it stays deleted.
+    expect(out.places.gone?.deletedAt).toBe(2);
+
+    const edited = sample();
+    if (edited.places.p1) edited.places.p1 = { ...edited.places.p1, name: "Newer", updatedAt: 50 };
+    expect(restoreBackup(edited, backup, 200).places.p1?.name).toBe("Newer");
   });
 });
 

@@ -1,14 +1,14 @@
 /**
  * The JSON backup kept in an S3 bucket, on demand: "export" writes the whole
  * notebook to one object, "import" merges that object back in (the newer edit
- * of every record wins). Nothing runs in the background. The bucket, the key and
+ * of every record wins, and what was deleted here since comes back). Nothing runs in the background. The bucket, the key and
  * the access keys are remembered on this device, the secret key encrypted.
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
 import { exportBackup, parseBackup } from "../import/backup";
 import { alive } from "../store/model";
-import { doc, mergeIn } from "../store/store";
+import { doc, restoreIn } from "../store/store";
 import type { ImportCounts } from "./repoBackup";
 import {
   cleanTarget,
@@ -96,7 +96,7 @@ export async function importFromS3(l: S3Link): Promise<ImportCounts> {
   if (!file) throw new S3Error("not-found", "The object is not in the bucket");
   const backup = parseBackup(file.content);
   if (!backup) throw notABackup();
-  mergeIn(backup);
+  restoreIn(backup);
   return {
     places: alive(backup.places).length,
     lists: alive(backup.lists).length,

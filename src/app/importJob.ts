@@ -33,14 +33,15 @@ import {
 } from "../import/takeout";
 import { fitPlaces } from "../map/MapView";
 import { foldName } from "../share/share";
+import { merge } from "../store/merge";
 import type { Doc, Place, PlaceSource, PlaceState } from "../store/model";
 import {
   addList,
   addPlace,
   addTag,
   lists,
-  mergeIn,
   places,
+  restoreIn,
   tags,
   updatePlace,
 } from "../store/store";
@@ -154,7 +155,7 @@ async function readFile(f: File): Promise<Part> {
     }
     const backup = parseBackup(e.text);
     if (backup && Object.keys(backup.places).length + Object.keys(backup.lists).length > 0) {
-      out.backup = backup;
+      out.backup = both(out.backup, backup);
       continue;
     }
     const saved = parseSavedPlaces(json);
@@ -166,6 +167,11 @@ async function readFile(f: File): Promise<Part> {
   return out;
 }
 
+/** Two backups as one (a phone's and a computer's, picked together). */
+function both(a: Doc | null, b: Doc | null): Doc | null {
+  return a && b ? merge(a, b) : (a ?? b);
+}
+
 function hasPlaces(p: Part): boolean {
   return p.batches.length > 0 || p.backup !== null || p.mapstrGeo.length + p.mapstrCsv.length > 0;
 }
@@ -175,7 +181,7 @@ function assemble(all: Part[]): Found {
   const out: Found = {
     files: all.map((p) => p.name),
     batches: all.flatMap((p) => p.batches),
-    backup: all.findLast((p) => p.backup)?.backup ?? null,
+    backup: all.reduce<Doc | null>((sum, p) => both(sum, p.backup), null),
     skipped: all.flatMap((p) => p.skipped),
     mapstr: null,
   };
@@ -250,13 +256,16 @@ export async function run(): Promise<void> {
   const f = found.value;
   if (!f || running.value) return;
   error.value = null;
+  let restored = 0;
   if (f.backup) {
-    mergeIn(f.backup);
+    const before = places.value.length;
+    restoreIn(f.backup);
+    restored = places.value.length - before;
     toast(tr(l("Backup merged into your notebook", "Sauvegarde fusionnée dans ton carnet")));
   }
   const total = f.batches.reduce((n, b) => n + b.places.length, 0);
   let done = 0;
-  let added = 0;
+  let added = restored;
   let updated = 0;
   let existing = 0;
   const missing: string[] = [];
@@ -308,6 +317,8 @@ export async function run(): Promise<void> {
         }
         done++;
         progress.value = { done, total };
+        // Places that need no lookup come in without a pause: let the screen show where it is.
+        if (done % 100 === 0) await new Promise((r) => setTimeout(r));
         if (same) {
           const patch = enrichPatch(same, {
             note: t.note,

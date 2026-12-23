@@ -34,6 +34,18 @@ export function parseRemote(text: string | null): Doc | null {
   }
 }
 
+/**
+ * The notebook in the file a sync is about to write over: null when there is none yet. A file
+ * that holds anything else (damaged, or written by a later version) stops the sync.
+ */
+export function remoteNotebook(text: string | null | undefined): Doc | null {
+  const remote = parseRemote(text ?? null);
+  if (text?.trim() && !remote) {
+    throw new GitHubError("not-a-backup", "The file is not a spots notebook");
+  }
+  return remote;
+}
+
 /** One merge round: what both sides should hold, and whether the remote side needs it. */
 export function reconcile(
   local: Doc,
@@ -68,10 +80,7 @@ export async function syncRepoFile(
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     const file = await readFile(token, target);
-    const remote = parseRemote(file?.content ?? null);
-    if (file?.content.trim() && !remote) {
-      throw new GitHubError("not-a-backup", "The file is not a spots notebook");
-    }
+    const remote = remoteNotebook(file?.content);
     const local = notebook.get();
     const { merged, push } = reconcile(local, remote, now());
     notebook.set(merged, local);
@@ -109,9 +118,6 @@ export async function checkRepo(
     branch: branch || info.defaultBranch,
     path: cleanPath(path),
   };
-  const file = await readFile(token, l);
-  if (file?.content.trim() && !parseRemote(file.content)) {
-    throw new GitHubError("not-a-backup", "The file is not a spots notebook");
-  }
+  remoteNotebook((await readFile(token, l))?.content);
   return l;
 }

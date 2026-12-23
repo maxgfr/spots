@@ -82,7 +82,7 @@ ten-minute limit is checked by the app, so it does not slow such an offline atte
 On [takeout.google.com](https://takeout.google.com/), keep only _Maps (your places)_ and
 _Saved_, export, and pick the zip in _Menu → Import & export_. `Saved Places.json` (your starred
 places) and the CSV of each saved list are read in the browser. A JSON backup of spots imports
-the same way and merges with what you have.
+the same way and merges with what you have; what it holds and you deleted since comes back.
 
 ## Cryptography
 

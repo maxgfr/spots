@@ -78,6 +78,15 @@ export function emptyDoc(): Doc {
   return { version: 1, places: {}, tags: {}, lists: {} };
 }
 
+/**
+ * The time of a change to `record`: now, but always after its last one. A record stamped by a
+ * device whose clock runs ahead would otherwise win over every later edit, which would be undone
+ * at the next sync, or by the next tab.
+ */
+export function stampAfter(record: { updatedAt: number } | undefined, now = Date.now()): number {
+  return Math.max(now, (record?.updatedAt ?? 0) + 1);
+}
+
 export function newId(): string {
   return crypto.randomUUID();
 }

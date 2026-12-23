@@ -3,12 +3,14 @@
  * deletion: a sync, or another open tab, would otherwise bring them straight back.
  * The erase reaches GitHub and the other devices at their next sync.
  */
-import type { Doc, Entry } from "./model";
+import { merge } from "./merge";
+import { type Doc, type Entry, stampAfter } from "./model";
 
 function tombstones<T extends Entry>(records: Record<string, T>, now: number): Record<string, T> {
   const out: Record<string, T> = {};
   for (const [id, r] of Object.entries(records)) {
-    out[id] = r.deletedAt === undefined ? { ...r, deletedAt: now, updatedAt: now } : r;
+    out[id] =
+      r.deletedAt === undefined ? { ...r, deletedAt: now, updatedAt: stampAfter(r, now) } : r;
   }
   return out;
 }
@@ -16,7 +18,9 @@ function tombstones<T extends Entry>(records: Record<string, T>, now: number): R
 /** The notebook with every place, tag and list deleted, and the starter tags back as new. */
 export function eraseAll(d: Doc, now: number, starter: Doc): Doc {
   const tags = tombstones(d.tags, now);
-  for (const t of Object.values(starter.tags)) tags[t.id] = { ...t, updatedAt: now };
+  for (const t of Object.values(starter.tags)) {
+    tags[t.id] = { ...t, updatedAt: stampAfter(d.tags[t.id], now) };
+  }
   return {
     version: 1,
     places: tombstones(d.places, now),
@@ -34,7 +38,7 @@ function revive<T extends Entry>(
   for (const [id, r] of Object.entries(before)) {
     if (r.deletedAt !== undefined) continue;
     const { deletedAt: _gone, ...rest } = r;
-    out[id] = { ...rest, updatedAt: now } as T;
+    out[id] = { ...rest, updatedAt: stampAfter(current[id], now) } as T;
   }
   return out;
 }
@@ -46,5 +50,33 @@ export function undoErase(current: Doc, before: Doc, now: number): Doc {
     places: revive(current.places, before.places, now),
     tags: revive(current.tags, before.tags, now),
     lists: revive(current.lists, before.lists, now),
+  };
+}
+
+function undelete<T extends Entry>(
+  merged: Record<string, T>,
+  backup: Record<string, T>,
+  now: number,
+): Record<string, T> {
+  const out = { ...merged };
+  for (const [id, r] of Object.entries(backup)) {
+    if (r.deletedAt !== undefined || out[id]?.deletedAt === undefined) continue;
+    out[id] = { ...r, updatedAt: stampAfter(out[id], now) };
+  }
+  return out;
+}
+
+/**
+ * A backup brought in by hand. The newer edit of a record wins, as in a sync, but a record the
+ * backup holds and that was deleted here since comes back: it is what one opens a backup for,
+ * the more so after erasing everything.
+ */
+export function restoreBackup(current: Doc, backup: Doc, now: number): Doc {
+  const merged = merge(current, backup);
+  return {
+    version: 1,
+    places: undelete(merged.places, backup.places, now),
+    tags: undelete(merged.tags, backup.tags, now),
+    lists: undelete(merged.lists, backup.lists, now),
   };
 }
