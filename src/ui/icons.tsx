@@ -208,8 +208,13 @@ export function Icon({
   return <Svg node={UI_ICONS[name]} size={size} {...(cls ? { cls } : {})} />;
 }
 
+/** The drawing of a glyph; a name from a shared link may be anything ("constructor" included). */
+function tagIcon(icon: string): IconNode {
+  return (Object.hasOwn(TAG_ICONS, icon) && TAG_ICONS[icon]) || MapPin;
+}
+
 export function TagGlyph({ icon, size = 18 }: { icon: string; size?: number }) {
-  return <Svg node={TAG_ICONS[icon] ?? MapPin} size={size} />;
+  return <Svg node={tagIcon(icon)} size={size} />;
 }
 
 function Svg({ node, size, cls }: { node: IconNode; size: number; cls?: string }) {
@@ -233,7 +238,7 @@ function Svg({ node, size, cls }: { node: IconNode; size: number; cls?: string }
 
 /** An icon as standalone SVG markup, for drawing it onto the map's labels. */
 export function iconSvg(icon: string, color: string, px: number): string {
-  const node = TAG_ICONS[icon] ?? MapPin;
+  const node = tagIcon(icon);
   const parts = node
     .map(([tag, attrs]) => {
       const a = Object.entries(attrs)
