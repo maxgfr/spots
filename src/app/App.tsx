@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { reverse } from "../geo/geocode";
 import { l, tr } from "../i18n";
 import { MapView, mapCenter, sheetInset, showPoint } from "../map/MapView";
-import { tags } from "../store/store";
+import { storageError, tags } from "../store/store";
 import { INKS } from "../ui/colors";
 import { Icon, TagGlyph } from "../ui/icons";
 import { inkStyle, Toasts, toast } from "../ui/ui";
+import { downloadBackup } from "./backupFile";
 import { focusSearch, Search } from "./Search";
 import { currentSnap, Sheet } from "./Sheet";
 import { Ai } from "./screens/Ai";
@@ -32,13 +33,13 @@ function Screen() {
     case "place":
       return <PlaceView id={r.id} />;
     case "edit":
-      return <EditPlace id={r.id} />;
+      return <EditPlace key={r.id} id={r.id} />;
     case "new":
       return <NewPlace />;
     case "lists":
       return <Lists />;
     case "list":
-      return <ListDetail id={r.id} />;
+      return <ListDetail key={r.id} id={r.id} />;
     case "tags":
       return <Tags />;
     case "menu":
@@ -166,7 +167,11 @@ function PinMenu({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLUListElement>(null);
   useEffect(() => {
     ref.current?.querySelector("button")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      onClose();
+      document.querySelector<HTMLElement>(".pin-btn")?.focus();
+    };
     const onDown = (e: PointerEvent) => {
       if (
         ref.current &&
@@ -227,6 +232,28 @@ function PinMenu({ onClose }: { onClose: () => void }) {
           : tr(l("Or right-click the map", "Ou fais un clic droit sur la carte"))}
       </li>
     </ul>
+  );
+}
+
+/** Nothing is being saved: said on every screen (the menu says it in full), until it is again. */
+function StorageAlert() {
+  if (!storageError.value || route.value.name === "menu") return null;
+  return (
+    <div class="storage-alert" role="alert">
+      <div class="toast">
+        <span>
+          {tr(
+            l(
+              "Not saved: this browser's storage is full or blocked.",
+              "Non enregistré : le stockage de ce navigateur est plein ou bloqué.",
+            ),
+          )}
+        </span>
+        <button type="button" onClick={downloadBackup}>
+          {tr(l("Download a backup", "Télécharger une sauvegarde"))}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -291,6 +318,7 @@ export function App() {
         <Screen />
       </Sheet>
       <ImportPill />
+      <StorageAlert />
       <Toasts />
     </div>
   );

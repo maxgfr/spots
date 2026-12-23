@@ -7,12 +7,12 @@
  */
 import { useEffect } from "preact/hooks";
 import { fmt, l, plural, tr } from "../../i18n";
-import { exportBackup } from "../../import/backup";
 import { findExisting } from "../../import/enrich";
 import { foldName } from "../../share/share";
-import { doc, places, tags } from "../../store/store";
+import { places, tags } from "../../store/store";
 import { Icon } from "../../ui/icons";
-import { downloadText, ScreenHead } from "../../ui/ui";
+import { ScreenHead } from "../../ui/ui";
+import { downloadBackup } from "../backupFile";
 import {
   addFiles,
   type Batch,
@@ -180,6 +180,12 @@ export function Import() {
                   "A spots backup, merged with your notebook (the newer edit of each place wins).",
                   "Une sauvegarde spots, fusionnée avec ton carnet (la modification la plus récente de chaque lieu l'emporte).",
                 ),
+              )}{" "}
+              {tr(
+                l(
+                  "What it holds and you deleted since comes back.",
+                  "Ce qu'elle contient et que tu as supprimé depuis revient.",
+                ),
               )}
             </p>
           )}
@@ -268,14 +274,7 @@ export function Import() {
             ),
           )}
         </p>
-        <button
-          type="button"
-          class="btn"
-          onClick={() => {
-            const day = new Date().toISOString().slice(0, 10);
-            downloadText(`spots-${day}.json`, exportBackup(doc.value, Date.now()));
-          }}
-        >
+        <button type="button" class="btn" onClick={downloadBackup}>
           <Icon name="download" size={17} />
           {tr(l("Download a backup", "Télécharger une sauvegarde"))}
         </button>

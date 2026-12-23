@@ -146,6 +146,9 @@ export interface Draft {
 
 export const draft = signal<Draft | null>(null);
 
+/** An edit left without saving, that its toast can reopen. */
+export const leftEdit = signal<{ id: string; form: Draft } | null>(null);
+
 export function startDraft(d: Draft): void {
   draft.value = d;
   go({ name: "new" });

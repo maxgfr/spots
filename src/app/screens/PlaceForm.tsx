@@ -30,11 +30,11 @@ import {
   toast,
 } from "../../ui/ui";
 import { requestSnap } from "../Sheet";
-import { back, type Draft, draft, go } from "../state";
+import { back, type Draft, draft, go, leftEdit } from "../state";
 
 interface Form extends Draft {
   state: PlaceState;
-  rating?: number;
+  rating?: number | undefined;
 }
 
 export function NewPlace() {
@@ -54,7 +54,8 @@ export function NewPlace() {
       </div>
     );
   }
-  return <PlaceForm initial={{ ...d, state: "try" }} />;
+  // A draft left unsaved and reopened carries the state and the stars too.
+  return <PlaceForm initial={{ state: "try", ...d }} />;
 }
 
 export function EditPlace({ id }: { id: string }) {
@@ -76,6 +77,7 @@ export function EditPlace({ id }: { id: string }) {
         source: p.source ?? "map",
         state: p.state,
         ...(p.rating !== undefined ? { rating: p.rating } : {}),
+        ...(leftEdit.peek()?.id === id ? leftEdit.peek()?.form : {}),
       }}
     />
   );
@@ -89,8 +91,36 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
   const [error, setError] = useState<string | null>(null);
   const isNew = id === undefined;
 
+  // What was typed and neither saved nor deleted, for whoever leaves by mistake: a tap on the
+  // map or on another place closes this form.
+  const typed = useRef(id !== undefined && leftEdit.peek()?.id === id);
+  const latest = useRef(f);
+  latest.current = f;
   useEffect(() => {
     requestSnap("full");
+    leftEdit.value = null;
+    const onLeave = (e: BeforeUnloadEvent) => typed.current && e.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      if (!typed.current) return;
+      const form = latest.current;
+      toast(
+        tr(l("Your changes were not saved", "Tes modifications n'ont pas été enregistrées")),
+        {
+          label: tr(l("Resume", "Reprendre")),
+          run: () => {
+            if (id === undefined) {
+              draft.value = form;
+              return go({ name: "new" });
+            }
+            leftEdit.value = { id, form };
+            go({ name: "edit", id });
+          },
+        },
+        10_000,
+      );
+    };
   }, []);
 
   // The draft keeps moving while this form is open: a dragged pin, an address found late.
@@ -107,12 +137,12 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
     }));
   }, [live?.lat, live?.lng, live?.name, live?.address, live?.resolving]);
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((cur) => ({ ...cur, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    typed.current = true;
+    setF((cur) => ({ ...cur, [k]: v }));
+  };
   const toggle = (k: "tagIds" | "listIds", value: string) =>
-    setF((cur) => ({
-      ...cur,
-      [k]: cur[k].includes(value) ? cur[k].filter((x) => x !== value) : [...cur[k], value],
-    }));
+    set(k, f[k].includes(value) ? f[k].filter((x) => x !== value) : [...f[k], value]);
 
   const save = (e: Event) => {
     e.preventDefault();
@@ -138,19 +168,22 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
       ...(url ? { url } : {}),
       ...(f.rating !== undefined ? { rating: f.rating } : {}),
     };
+    typed.current = false;
     if (isNew) {
       const p = addPlace({ ...fields, source: f.source });
       draft.value = null;
       go({ name: "place", id: p.id }, { replace: true });
       toast(tr(l("Pinned", "Épinglé")));
     } else {
-      updatePlace(id, { ...fields, url: url || undefined, rating: f.rating });
+      // Deleted meanwhile on another device: saving it here means it is wanted.
+      updatePlace(id, { ...fields, url: url || undefined, rating: f.rating, deletedAt: undefined });
       back({ name: "place", id });
     }
   };
 
   const remove = () => {
     if (!id) return;
+    typed.current = false;
     const gone = deletePlace(id);
     go({ name: "home" }, { replace: true });
     if (gone)
@@ -193,7 +226,7 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
     const used = new Set(tags.value.map((t) => t.color));
     const color = TAG_COLORS.find((c) => !used.has(c)) ?? "ink";
     const t = addTag({ name, color, icon: "pin" });
-    setF((cur) => ({ ...cur, tagIds: [...cur.tagIds, t.id] }));
+    set("tagIds", [...f.tagIds, t.id]);
     setNewTag(null);
   };
 
@@ -201,7 +234,7 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
     const name = newList?.trim();
     if (!name) return setNewList(null);
     const x = addList({ name });
-    setF((cur) => ({ ...cur, listIds: [...cur.listIds, x.id] }));
+    set("listIds", [...f.listIds, x.id]);
     setNewList(null);
   };
 
@@ -348,12 +381,7 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
               aria-pressed={f.rating === n}
               aria-label={`${n} ${plural(n, l("star", "étoile"), l("stars", "étoiles"))}`}
               // Tapping the rating already given takes it away.
-              onClick={() =>
-                setF((cur) => {
-                  const { rating, ...rest } = cur;
-                  return rating === n ? rest : { ...rest, rating: n };
-                })
-              }
+              onClick={() => set("rating", f.rating === n ? undefined : n)}
             >
               <StarGlyph kind={starKind(f.rating, n)} size={26} />
             </button>

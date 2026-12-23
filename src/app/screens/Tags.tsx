@@ -5,7 +5,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { l, plural, tr } from "../../i18n";
 import { TAG_COLORS, type Tag, type TagColor } from "../../store/model";
-import { addTag, deleteTag, places, tags, updateTag } from "../../store/store";
+import { addTag, deleteTag, places, restoreTag, tags, updateTag } from "../../store/store";
 import { INKS } from "../../ui/colors";
 import { Icon, TAG_ICONS, TagGlyph } from "../../ui/icons";
 import { inkStyle, ScreenHead, toast } from "../../ui/ui";
@@ -154,6 +154,7 @@ function TagEditor({ tag, count, onDone }: { tag: Tag; count: number; onDone: ()
                     ),
                   )
                 : tr(l("Tag deleted", "Tag supprimé")),
+              { label: tr(l("Undo", "Annuler")), run: () => restoreTag(tag) },
             );
           }}
         >

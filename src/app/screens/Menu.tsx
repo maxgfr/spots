@@ -5,13 +5,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { aiLabel } from "../../ai/settings";
 import { fmt, LANGS, type Lang, l, lang, plural, setLang, tr } from "../../i18n";
-import { exportBackup } from "../../import/backup";
 import { mapRef } from "../../map/MapView";
 import { keepArea, MAX_TILES } from "../../offline/keep";
-import { doc, lists, places, resetNotebook, storageError, undoReset } from "../../store/store";
+import { lists, places, resetNotebook, storageError, undoReset } from "../../store/store";
 import { link } from "../../sync/sync";
 import { Icon, type IconName } from "../../ui/icons";
-import { downloadText, ScreenHead, toast } from "../../ui/ui";
+import { ScreenHead, toast } from "../../ui/ui";
+import { downloadBackup } from "../backupFile";
 import { requestSnap } from "../Sheet";
 import { go, type Route, type Theme, theme } from "../state";
 import { syncLabel } from "./Sync";
@@ -73,14 +73,7 @@ function Reset() {
               )}
             </p>
           )}
-          <button
-            type="button"
-            class="btn"
-            onClick={() => {
-              const day = new Date().toISOString().slice(0, 10);
-              downloadText(`spots-${day}.json`, exportBackup(doc.value, Date.now()));
-            }}
-          >
+          <button type="button" class="btn" onClick={downloadBackup}>
             <Icon name="download" size={17} />
             {tr(l("Download a backup first", "Télécharger une sauvegarde d'abord"))}
           </button>

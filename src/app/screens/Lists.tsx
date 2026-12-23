@@ -6,7 +6,16 @@ import { useEffect, useState } from "preact/hooks";
 import { fmt, l, plural, tr } from "../../i18n";
 import { fitPlaces } from "../../map/MapView";
 import { buildSharePayload, encodeShare } from "../../share/share";
-import { addList, deleteList, doc, listById, lists, places, updateList } from "../../store/store";
+import {
+  addList,
+  deleteList,
+  doc,
+  listById,
+  lists,
+  places,
+  restoreList,
+  updateList,
+} from "../../store/store";
 import { Icon } from "../../ui/icons";
 import { copyText, IconButton, ScreenHead, toast } from "../../ui/ui";
 import { requestSnap } from "../Sheet";
@@ -94,8 +103,8 @@ export function shareUrl(data: string): string {
 export function ListDetail({ id }: { id: string }) {
   const list = listById.value.get(id);
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(list?.name ?? "");
-  const [desc, setDesc] = useState(list?.description ?? "");
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
   const [sharing, setSharing] = useState(false);
   const [link, setLink] = useState<string | null>(null);
 
@@ -147,6 +156,7 @@ export function ListDetail({ id }: { id: string }) {
         ),
         { name: list.name },
       ),
+      { label: tr(l("Undo", "Annuler")), run: () => restoreList(list) },
     );
   };
 
@@ -156,7 +166,12 @@ export function ListDetail({ id }: { id: string }) {
         <IconButton
           icon="edit"
           label={tr(l("Rename", "Renommer"))}
-          onClick={() => setEditing(!editing)}
+          onClick={() => {
+            // Taken now: the notebook may have loaded, or synced, since this screen opened.
+            setName(list.name);
+            setDesc(list.description);
+            setEditing(!editing);
+          }}
         />
       </ScreenHead>
       {editing ? (

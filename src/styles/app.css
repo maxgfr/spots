@@ -635,6 +635,8 @@ fieldset {
 
 .screen-head h2 {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font: 800 24px / 1 var(--display);
   text-transform: uppercase;
@@ -738,6 +740,13 @@ fieldset {
   border: 1.5px solid var(--rule-strong);
   background: var(--paper);
   font: 700 14px / 1 var(--body);
+}
+
+/* A very long name wraps inside its label instead of pushing the page sideways. */
+.chips .chip {
+  max-width: 100%;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
 }
 
 .chip.ink {
@@ -1343,6 +1352,7 @@ select.input {
 
 .menu-text strong {
   display: block;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
@@ -1497,6 +1507,15 @@ select.input {
   top: calc(var(--safe-top) + var(--bar-h) + 50px);
   left: 50%;
   transform: translateX(-50%);
+}
+
+.storage-alert {
+  position: absolute;
+  z-index: 40;
+  top: calc(var(--safe-top) + var(--bar-h) + 50px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 420px);
 }
 
 .import-pill .toast {
