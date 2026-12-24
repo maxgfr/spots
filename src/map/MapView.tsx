@@ -295,8 +295,12 @@ export function fitPlaces(list: Place[]): void {
   const bounds = new maplibregl.LngLatBounds([first.lng, first.lat], [first.lng, first.lat]);
   for (const p of list) bounds.extend([p.lng, p.lat]);
   const inset = sheetInset.value;
+  // The sheet is brought down to half once the pins are in: framed above a full one, nothing fits.
+  const bottom = Math.min(inset.bottom, Math.round(window.innerHeight * 0.55));
   map.fitBounds(bounds, {
-    padding: { top: 90, bottom: inset.bottom + 40, left: inset.left + 40, right: 40 },
+    padding: { top: 90, bottom: bottom + 40, left: inset.left + 40, right: 40 },
+    // Not on top of the padding `showPoint` left on the map: on a phone, nothing fits in what remains.
+    absolutePadding: true,
     maxZoom: 15,
     duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700,
   });

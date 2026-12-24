@@ -286,7 +286,8 @@ async function fakeModel(page: Page) {
   });
 }
 
-test("the AI pins the places a text names, then answers from them", async ({ page }) => {
+/** Sets a model up, then pins the two places it finds in a text: `total` pins in all. */
+async function pinFromText(page: Page, total = 2): Promise<void> {
   await fakeModel(page);
   await page.goto("./#/ai/settings");
   await page.getByRole("button", { name: "A local server" }).click();
@@ -303,7 +304,26 @@ test("the AI pins the places a text names, then answers from them", async ({ pag
     .fill("Brunch at Holybelly, then cocktails at Le Syndicat.");
   await page.getByRole("button", { name: "Find the places" }).click();
   await page.getByRole("button", { name: "Pin 2" }).click();
-  await expect(page.locator(".place-row")).toHaveCount(2);
+  await expect(page.locator(".place-row")).toHaveCount(total);
+}
+
+test("the map frames the new pins on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  // The map says so on the console, and stays where it was.
+  const refused: string[] = [];
+  page.on("console", (m) => {
+    if (m.text().includes("cannot fit within canvas")) refused.push(m.text());
+  });
+  await page.goto("./");
+  await pinBySearch(page, "cambodge", /Le Petit Cambodge/);
+  await page.waitForTimeout(900); // The map moves to the first place.
+  await pinFromText(page, 3);
+  await page.waitForTimeout(900);
+  expect(refused).toEqual([]);
+});
+
+test("the AI pins the places a text names, then answers from them", async ({ page }) => {
+  await pinFromText(page);
 
   await page.goto("./#/ai");
   await page.getByLabel("Your question").fill("Where for brunch?");
