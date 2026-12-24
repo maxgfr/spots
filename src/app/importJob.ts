@@ -154,7 +154,10 @@ async function readFile(f: File): Promise<Part> {
       continue;
     }
     const backup = parseBackup(e.text);
-    if (backup && Object.keys(backup.places).length + Object.keys(backup.lists).length > 0) {
+    if (
+      backup &&
+      [backup.places, backup.lists, backup.tags].some((r) => Object.keys(r).length > 0)
+    ) {
       out.backup = both(out.backup, backup);
       continue;
     }
