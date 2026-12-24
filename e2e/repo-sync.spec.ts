@@ -203,6 +203,28 @@ test("a device already syncing through a public gist is told, and can move to a 
   expect(github.gists.get(id)?.content).not.toContain("Cambodge");
 });
 
+test("a device kept on a public gist says that a linked phone will not join it", async ({
+  page,
+}) => {
+  const github = fakeGitHub();
+  await github.attach(page);
+  await page.goto("./");
+  await connect(page, "good-token");
+  await expect(page.getByText("@tester")).toBeVisible();
+  await expect(page.getByText("does not join this public gist")).toHaveCount(0);
+  const [gist] = [...github.gists.values()];
+  if (gist) gist.public = true;
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await page.getByRole("button", { name: "Keep syncing" }).click();
+  await expect(page.getByText("Sync is paused")).toHaveCount(0);
+
+  await expect(page.getByText("does not join this public gist")).toBeVisible();
+  await page.getByRole("button", { name: "Move to a secret gist" }).click();
+  await expect(page.getByText("An older gist of yours")).toBeVisible();
+  await expect(page.getByText("does not join this public gist")).toHaveCount(0);
+  expect([...github.gists.values()].filter((g) => !g.public)).toHaveLength(1);
+});
+
 test("disconnecting in one tab stops the sync of the others", async ({ page, context }) => {
   const github = fakeGitHub({ "tester/spots-data": { private: true } });
   await github.attach(context);

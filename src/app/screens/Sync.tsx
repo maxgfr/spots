@@ -277,6 +277,39 @@ function LinkPhone({ access }: { access: PairAccess }) {
   );
 }
 
+/** A QR code hands over the token alone, and a phone given one never joins a public gist. */
+function PhoneElsewhere({ paused }: { paused: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const move = async () => {
+    setBusy(true);
+    try {
+      await moveToSecretGist();
+    } catch (err) {
+      toast(errorOf(err, "gist"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="notice stack" style={{ gap: "10px" }}>
+      <p class="small" style={{ margin: 0 }}>
+        {tr(
+          l(
+            "A phone linked here does not join this public gist: it keeps your places in a secret gist, and the changes made on one device do not reach the other. To share one gist, move this device to the secret one first.",
+            "Un téléphone connecté ici ne rejoint pas ce gist public : il garde tes lieux dans un gist secret, et les changements faits sur un appareil n'arrivent pas sur l'autre. Pour partager le même gist, passe d'abord cet appareil au gist secret.",
+          ),
+        )}
+      </p>
+      {/* While the sync is paused, the notice at the top has this button. */}
+      {!paused && (
+        <button type="button" class="btn" disabled={busy} onClick={() => void move()}>
+          {tr(l("Move to a secret gist", "Passer à un gist secret"))}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The place the notebook is sent to is public: sending stops until the person says what to do. */
 function Paused({ linked }: { linked: Link }) {
   const [busy, setBusy] = useState(false);
@@ -427,6 +460,7 @@ function Linked({ linked }: { linked: Link }) {
           {tr(open.label)}
         </a>
       </div>
+      {linked.kind === "gist" && exposed && <PhoneElsewhere paused={syncPaused.value} />}
       <LinkPhone access={pairAccess(linked)} />
       <button
         type="button"
