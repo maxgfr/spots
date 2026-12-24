@@ -84,6 +84,23 @@ test("a list shared by link opens in another browser and can be added", async ({
   await other.close();
 });
 
+test.describe("a French browser", () => {
+  test.use({ locale: "fr-FR" });
+
+  test("opens in English, and in French once it is picked", async ({ page }) => {
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem("opened")) localStorage.removeItem("spots:lang");
+      sessionStorage.setItem("opened", "1");
+    });
+    await page.goto("./#/menu");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    expect(await page.evaluate(() => localStorage.getItem("spots:lang"))).toBeNull();
+    await page.getByRole("button", { name: "Français" }).click();
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  });
+});
+
 test("the menu switches language", async ({ page }) => {
   await page.goto("./#/menu");
   await page.getByRole("button", { name: "Français" }).click();

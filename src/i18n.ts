@@ -1,8 +1,8 @@
 /**
  * Two languages, English and French. Every user-facing string is an `L10n`
  * written next to the code that shows it, through `l(en, fr)`; `tr()` picks the
- * current one. The language follows the browser (English when it is neither),
- * and a choice made in the menu is remembered.
+ * current one. The app opens in English, and a choice made in the menu is
+ * remembered.
  */
 import { effect, signal } from "@preact/signals";
 
@@ -24,22 +24,12 @@ function isLang(v: unknown): v is Lang {
   return LANGS.some((x) => x.id === v);
 }
 
-/** The first of the browser's preferred languages that spots speaks, or English. */
-export function detectLang(preferred: readonly string[]): Lang {
-  for (const tag of preferred) {
-    const base = tag.toLowerCase().split(/[-_]/)[0];
-    if (isLang(base)) return base;
-  }
-  return "en";
-}
-
 function initial(): Lang {
   try {
     const saved = localStorage.getItem(KEY);
     if (isLang(saved)) return saved;
   } catch {}
-  if (typeof navigator === "undefined") return "en";
-  return detectLang(navigator.languages?.length ? navigator.languages : [navigator.language ?? ""]);
+  return "en";
 }
 
 export const lang = signal<Lang>(typeof window === "undefined" ? "en" : initial());

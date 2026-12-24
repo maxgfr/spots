@@ -32,7 +32,7 @@ No account, no server, no API key.
   dictate it) and the AI pins the places it names; ask _"a cheap dinner near me I haven't
   tried?"_ and it answers from your own places. OpenAI, Anthropic, Gemini, Mistral, any
   OpenAI-compatible provider, or a local server (Ollama, LM Studio).
-- **English and French**, following your browser. Light and dark, following your system.
+- **English and French**: it opens in English, French is one tap away in the menu. Light and dark, following your system.
 
 ## What leaves your device
 

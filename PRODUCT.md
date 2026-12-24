@@ -45,7 +45,7 @@ No account, no server, no API key needed. Data stays in the browser (IndexedDB) 
 - Import: Google Takeout Saved Places (GeoJSON) and saved lists (CSV, geocoded by name), JSON backup round trip.
 - Offline: precached app shell, runtime tile cache, and "keep this area offline".
 - AI (optional, bring your own provider and key through llm-connect and llm-models): extract places from pasted text or voice, suggest tags, and answer questions about the user's own places. Data sent to the provider is stated before sending.
-- Languages: English and French, following the browser, switchable and remembered.
+- Languages: English and French, opening in English, switchable and remembered.
 - Constraints: static hosting only, strict CSP (scripts from the site only), no tracking.
 
 ## Brand Commitments
