@@ -199,8 +199,19 @@ async function syncOnce(): Promise<void> {
   }
 }
 
-async function use(next: Link): Promise<void> {
-  linkKept.value = await keep(next);
+/** Raised by every disconnection: what was connecting before one must not link the device again. */
+let departures = 0;
+
+/** Links the device through `next`, unless it was disconnected since `departures` was `started`. */
+async function use(next: Link, started: number): Promise<void> {
+  if (departures !== started) return;
+  const kept = await keep(next);
+  if (departures !== started) {
+    // Stored after the disconnection forgot it.
+    if (!link.value) await vault.clear().catch(() => {});
+    return;
+  }
+  linkKept.value = kept;
   link.value = next;
   if (linkKept.value) tellTabs("linked");
   await syncNow();
@@ -211,16 +222,19 @@ async function use(next: Link): Promise<void> {
  * not written to: the secret one starts with what it holds, and its owner is told about it.
  */
 export async function connect(token: string): Promise<void> {
+  const started = departures;
   const t = token.trim();
   const login = await whoami(t);
   const { id, publicId } = await findGist(t);
   let gistId = id;
   if (!gistId) {
     const old = publicId ? parseRemote((await readGist(t, publicId)).content) : null;
+    if (departures !== started) return;
     gistId = await createGist(t, serialize(old ? merge(doc.value, old) : doc.value));
   }
+  if (departures !== started) return;
   publicGist.value = publicId;
-  await use({ kind: "gist", token: t, login, gistId });
+  await use({ kind: "gist", token: t, login, gistId }, started);
 }
 
 /** Leaves a gist that turned out to be public for a secret one, with the same token. */
@@ -232,7 +246,7 @@ export async function moveToSecretGist(): Promise<void> {
 /** The person agreed to go on syncing where anyone can read: remembered, and synced. */
 export async function agreeToPublic(): Promise<void> {
   const l = link.value;
-  if (l) await use({ ...l, publicOk: true });
+  if (l) await use({ ...l, publicOk: true }, departures);
 }
 
 /**
@@ -244,9 +258,10 @@ export async function connectRepo(
   repoInput: string,
   path: string = REPO_FILE,
 ): Promise<void> {
+  const started = departures;
   const ref = parseRepo(repoInput);
   if (!ref) throw new GitHubError("bad-repo", "Not a GitHub repository");
-  await use(await checkRepo(token.trim(), ref, path));
+  await use(await checkRepo(token.trim(), ref, path), started);
 }
 
 /** What a pairing QR code hands over for `l`: the token, and the repository file if any. */
@@ -265,7 +280,8 @@ export function pairAccess(l: Link): PairAccess {
 /** Joins the sync a pairing points to; the repository is checked again (still private…). */
 export async function connectPaired({ token, target }: PairAccess): Promise<void> {
   if (!target) return connect(token);
-  await use(await checkRepo(token.trim(), target, target.path, target.branch));
+  const started = departures;
+  await use(await checkRepo(token.trim(), target, target.path, target.branch), started);
 }
 
 /** Forgets the token on this device. The gist or the repository file stays on GitHub. */
@@ -277,6 +293,7 @@ export function disconnect(): void {
 }
 
 function unlink(): void {
+  departures++;
   clearTimeout(timer);
   again = false;
   link.value = null;
