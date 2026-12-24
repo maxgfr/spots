@@ -5,6 +5,7 @@
  */
 import { computed, effect, signal } from "@preact/signals";
 import type { Place, PlaceSource } from "../store/model";
+import { listById, tagById } from "../store/store";
 
 export type Route =
   | { name: "home" }
@@ -165,12 +166,15 @@ export const searchText = signal("");
 /** The user's position once they allowed it, [lng, lat]. */
 export const userPosition = signal<[number, number] | null>(null);
 
-/** Places that pass the current tag and list filters (search text is applied by the views). */
+/**
+ * Places that pass the current tag and list filters (search text is applied by the views). A tag
+ * or a list deleted since filters nothing: no button is left to remove it.
+ */
 export function passesFilters(p: Place): boolean {
-  const tagsOn = filterTagIds.value;
+  const tagsOn = filterTagIds.value.filter((id) => tagById.value.has(id));
   if (tagsOn.length > 0 && !p.tagIds.some((t) => tagsOn.includes(t))) return false;
   const list = filterListId.value;
-  if (list && !p.listIds.includes(list)) return false;
+  if (list && listById.value.has(list) && !p.listIds.includes(list)) return false;
   return true;
 }
 
