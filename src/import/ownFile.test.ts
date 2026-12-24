@@ -28,6 +28,7 @@ test("anything else is not, however close: it would be written over", () => {
     '{"doc":{"version":1}}',
     '{"tags":["a","b"]}',
     '{"lists":{"todo":{"name":"Todo","items":[1]}}}',
+    '{"lists":[{"name":"Groceries","updatedAt":1,"items":["milk"]}]}',
     '{"version":1,"places":{},"settings":{}}',
     '{"app":"other","version":1,"doc":{"version":1,"places":{}}}',
     '{"app":"spots","version":2,"doc":{"version":1,"places":{}}}',

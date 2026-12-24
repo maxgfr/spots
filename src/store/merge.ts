@@ -280,7 +280,7 @@ export function isBareDoc(raw: unknown): boolean {
   }
   return COLLECTIONS.every((c) => {
     const records = raw[c] ?? {};
-    if (typeof records !== "object") return false;
+    if (!isObject(records)) return false;
     return Object.values(records).every(
       (r) =>
         isObject(r) &&
