@@ -4,6 +4,8 @@
 shops, sights, a friend's tip: each one becomes a label on your map, in the colour of its tag.
 No account, no server, no API key.
 
+[![Demo: a friend's message about Lisbon becomes four places pinned on the map, each with its tip, and one is marked as a favourite](docs/demo.webp)](https://spots.maxgfr.fr/)
+
 **[Open spots → spots.maxgfr.fr](https://spots.maxgfr.fr/)**
 
 - **Pin in seconds.** Search a place, paste a Google Maps, Apple Maps or OpenStreetMap link (or
