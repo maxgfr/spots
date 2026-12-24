@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { emptyDoc } from "../store/model";
-import { addPlace, replaceDoc } from "../store/store";
+import { addPlace, places, replaceDoc } from "../store/store";
 import { GIST_DESCRIPTION, GIST_FILE } from "./gist";
+import { serialize } from "./repoSync";
 import { connect, disconnect, link } from "./sync";
 
 /** A GitHub account with its gists, answering in memory. */
@@ -58,6 +59,13 @@ const place = (name: string) => ({
   listIds: [],
   state: "try" as const,
 });
+/** A notebook with one place, as a gist holds it. */
+const holding = (name: string) =>
+  serialize({
+    ...emptyDoc(),
+    places: { [name]: { ...place(name), id: name, createdAt: 1, updatedAt: 1 } },
+  });
+
 test("a disconnection stops the connection still under way", async () => {
   let answer = () => {};
   holds.set("/user", new Promise((resolve) => (answer = resolve)));
@@ -68,4 +76,12 @@ test("a disconnection stops the connection still under way", async () => {
   await connecting;
   expect(link.value).toBeNull();
   expect(gists).toEqual([]);
+});
+
+test("the places of a public gist are kept when a secret one is already there", async () => {
+  gists.push({ id: "secret", public: false, content: serialize(emptyDoc()) });
+  gists.push({ id: "public", public: true, content: holding("Only there") });
+  await connect("token");
+  expect(places.value.map((p) => p.name)).toEqual(["Only there"]);
+  expect(gists.find((g) => g.id === "secret")?.content).toContain("Only there");
 });

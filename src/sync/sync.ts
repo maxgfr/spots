@@ -219,20 +219,19 @@ async function use(next: Link, started: number): Promise<void> {
 
 /**
  * Checks the token, finds or creates the secret gist, saves the link and syncs. A public gist is
- * not written to: the secret one starts with what it holds, and its owner is told about it.
+ * not written to: the secret one takes what it holds, and its owner is told about it.
  */
 export async function connect(token: string): Promise<void> {
   const started = departures;
   const t = token.trim();
   const login = await whoami(t);
   const { id, publicId } = await findGist(t);
-  let gistId = id;
-  if (!gistId) {
-    const old = publicId ? parseRemote((await readGist(t, publicId)).content) : null;
-    if (departures !== started) return;
-    gistId = await createGist(t, serialize(old ? merge(doc.value, old) : doc.value));
-  }
+  const old = publicId ? parseRemote((await readGist(t, publicId)).content) : null;
   if (departures !== started) return;
+  const gistId = id ?? (await createGist(t, serialize(old ? merge(doc.value, old) : doc.value)));
+  if (departures !== started) return;
+  // Its owner is told to delete the public gist: what only it holds goes to the secret one, by here.
+  if (id && old) replaceDoc(merge(doc.value, old));
   publicGist.value = publicId;
   await use({ kind: "gist", token: t, login, gistId }, started);
 }
