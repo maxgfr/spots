@@ -3,7 +3,6 @@
  * floating controls (locate, pin), and the sheet holding the current screen.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
-import { reverse } from "../geo/geocode";
 import { l, tr } from "../i18n";
 import { MapView, mapCenter, sheetInset, showPoint } from "../map/MapView";
 import { storageError, tags } from "../store/store";
@@ -12,6 +11,7 @@ import { INKS } from "../ui/colors";
 import { Icon, TagGlyph } from "../ui/icons";
 import { inkStyle, Toasts, toast } from "../ui/ui";
 import { downloadBackup } from "./backupFile";
+import { pinPoint } from "./pin";
 import { focusSearch, Search } from "./Search";
 import { currentSnap, Sheet } from "./Sheet";
 import { Ai } from "./screens/Ai";
@@ -26,7 +26,7 @@ import { PlaceView } from "./screens/PlaceView";
 import { SharePreview } from "./screens/SharePreview";
 import { Sync } from "./screens/Sync";
 import { Tags } from "./screens/Tags";
-import { draft, filterTagIds, go, route, startDraft, userPosition } from "./state";
+import { filterTagIds, go, route, userPosition } from "./state";
 
 function Screen() {
   const r = route.value;
@@ -133,35 +133,10 @@ function locate(then?: (pos: [number, number]) => void): void {
   );
 }
 
-/** Starts a place at a point and fills in what is there. */
-async function pinPoint(lng: number, lat: number): Promise<void> {
-  startDraft({
-    name: "",
-    address: "",
-    lat,
-    lng,
-    note: "",
-    tagIds: [],
-    listIds: [],
-    source: "map",
-    resolving: true,
-  });
+/** Starts a place at a point and shows it. */
+function pinHere(lng: number, lat: number): void {
+  void pinPoint(lng, lat);
   showPoint(lng, lat, 16);
-  try {
-    const found = await reverse(lat, lng);
-    const cur = draft.value;
-    if (cur && cur.lat === lat && cur.lng === lng) {
-      draft.value = {
-        ...cur,
-        resolving: false,
-        name: cur.name || found?.name || "",
-        address: cur.address || found?.address || "",
-      };
-    }
-  } catch {
-    const cur = draft.value;
-    if (cur) draft.value = { ...cur, resolving: false };
-  }
 }
 
 function PinMenu({ onClose }: { onClose: () => void }) {
@@ -198,12 +173,12 @@ function PinMenu({ onClose }: { onClose: () => void }) {
     {
       icon: "plus",
       label: tr(l("Pin the centre of the map", "Épingler le centre de la carte")),
-      run: () => void pinPoint(mapCenter.value[0], mapCenter.value[1]),
+      run: () => pinHere(mapCenter.value[0], mapCenter.value[1]),
     },
     {
       icon: "locate",
       label: tr(l("Pin where I am", "Épingler là où je suis")),
-      run: () => locate((p) => void pinPoint(p[0], p[1])),
+      run: () => locate((p) => pinHere(p[0], p[1])),
     },
     {
       icon: "sparkles",

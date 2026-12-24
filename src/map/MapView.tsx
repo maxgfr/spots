@@ -18,6 +18,7 @@ import type {
 import * as maplibregl from "maplibre-gl";
 import { render } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import { pinPoint } from "../app/pin";
 import {
   dark,
   draft,
@@ -26,10 +27,8 @@ import {
   passesFilters,
   route,
   selectedId,
-  startDraft,
   userPosition,
 } from "../app/state";
-import { reverse } from "../geo/geocode";
 import { l, tr } from "../i18n";
 import type { Place } from "../store/model";
 import { mainTag, places } from "../store/store";
@@ -478,36 +477,8 @@ export function MapView() {
     });
 
     // Pressing the map pins a new place there.
-    const pinAt = async (lng: number, lat: number) => {
-      const d = {
-        name: "",
-        address: "",
-        lat,
-        lng,
-        note: "",
-        tagIds: [],
-        listIds: [],
-        source: "map" as const,
-        resolving: true,
-      };
-      startDraft(d);
-      try {
-        const found = await reverse(lat, lng);
-        const cur = draft.value;
-        if (!cur || cur.lat !== lat || cur.lng !== lng) return;
-        draft.value = {
-          ...cur,
-          resolving: false,
-          name: cur.name || found?.name || "",
-          address: cur.address || found?.address || "",
-        };
-      } catch {
-        const cur = draft.value;
-        if (cur) draft.value = { ...cur, resolving: false };
-      }
-    };
     map.on("contextmenu", (e: maplibregl.MapMouseEvent) => {
-      void pinAt(e.lngLat.lng, e.lngLat.lat);
+      void pinPoint(e.lngLat.lng, e.lngLat.lat);
     });
     let pressTimer: ReturnType<typeof setTimeout> | undefined;
     let pressStart: { x: number; y: number } | null = null;
@@ -525,7 +496,7 @@ export function MapView() {
       pressTimer = setTimeout(() => {
         pressStart = null;
         navigator.vibrate?.(12);
-        void pinAt(at.lng, at.lat);
+        void pinPoint(at.lng, at.lat);
       }, LONG_PRESS_MS);
     });
     map.on("touchmove", (e: MapLayerTouchEvent) => {
