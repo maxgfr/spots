@@ -24,7 +24,24 @@ function isLang(v: unknown): v is Lang {
   return LANGS.some((x) => x.id === v);
 }
 
+/** `?lang=fr` in the address, as the French page links here: the language of this visit, never saved. */
+function askedLang(): Lang | null {
+  const asked =
+    typeof location === "undefined" ? null : new URLSearchParams(location.search).get("lang");
+  return isLang(asked) ? asked : null;
+}
+
+/** Takes `?lang=` out of the address: a language picked here wins over it, after a reload too. */
+function forgetAskedLang(): void {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("lang")) return;
+  url.searchParams.delete("lang");
+  history.replaceState(history.state, "", url);
+}
+
 function initial(): Lang {
+  const asked = askedLang();
+  if (asked) return asked;
   try {
     const saved = localStorage.getItem(KEY);
     if (isLang(saved)) return saved;
@@ -42,6 +59,7 @@ if (typeof document !== "undefined") {
 
 /** Switches language and remembers the choice. */
 export function setLang(next: Lang): void {
+  forgetAskedLang();
   lang.value = next;
   try {
     localStorage.setItem(KEY, next);
