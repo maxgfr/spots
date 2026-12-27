@@ -5,6 +5,7 @@
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
+import { unlessErased } from "../store/store";
 import { GitHubError } from "./github";
 import type { PairBackup } from "./pair";
 import { type RepoTarget, readFile } from "./repo";
@@ -47,7 +48,7 @@ export async function forgetRepoTarget(): Promise<void> {
 
 /** Joins the backup file with the notebook, and resolves to what it holds once that is stored. */
 export async function importFromRepo({ token, ...target }: PairBackup): Promise<ImportCounts> {
-  const file = await readFile(token, target);
+  const file = await unlessErased(() => readFile(token, target));
   if (!file) throw new GitHubError("not-found", "The file is not in the repository");
   const counts = await restoreFile(file.content);
   if (!counts) throw new GitHubError("not-a-backup", "The file is not a spots backup");

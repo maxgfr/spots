@@ -18,7 +18,7 @@ import {
   updateList,
 } from "../../store/store";
 import { Icon } from "../../ui/icons";
-import { copyText, IconButton, ScreenHead, toast } from "../../ui/ui";
+import { copyText, IconButton, ScreenHead, saidElsewhere, toast } from "../../ui/ui";
 import { downloadGpx } from "../backupFile";
 import { requestSnap } from "../Sheet";
 import { filterListId, go } from "../state";
@@ -109,6 +109,7 @@ export function ListDetail({ id }: { id: string }) {
   const opened = useRef<List | null>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [tooMany, setTooMany] = useState(false);
@@ -184,6 +185,7 @@ export function ListDetail({ id }: { id: string }) {
             setName(list.name);
             setDesc(list.description);
             opened.current = list;
+            setElsewhere(null);
             setEditing(!editing);
           }}
         />
@@ -195,6 +197,18 @@ export function ListDetail({ id }: { id: string }) {
             e.preventDefault();
             const was = opened.current ?? list;
             const next = { name: name.trim(), description: desc.trim() };
+            const fresh = (["name", "description"] as const).filter(
+              (k) => here && next[k] !== was[k] && here[k] !== was[k] && next[k] !== here[k],
+            );
+            if (here && fresh.length > 0) {
+              // Said once: what is saved after that is chosen over it.
+              opened.current = { ...was, ...Object.fromEntries(fresh.map((k) => [k, here[k]])) };
+              const label = {
+                name: l("Name", "Nom"),
+                description: l("Description", "Description"),
+              };
+              return setElsewhere(saidElsewhere(fresh.map((k) => [tr(label[k]), here[k]])));
+            }
             if (next.name) {
               if (!here) restoreList({ ...was, ...next });
               else if (typed)
@@ -216,6 +230,11 @@ export function ListDetail({ id }: { id: string }) {
             <span class="label">{tr(l("Description", "Description"))}</span>
             <textarea class="input" value={desc} onInput={(e) => setDesc(e.currentTarget.value)} />
           </label>
+          {elsewhere && (
+            <p class="error" role="alert" style={{ margin: 0 }}>
+              {elsewhere}
+            </p>
+          )}
           <div class="row">
             <button type="submit" class="btn shell">
               {tr(l("Save", "Enregistrer"))}

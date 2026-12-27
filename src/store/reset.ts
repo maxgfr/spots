@@ -16,11 +16,14 @@ function tombstones<T extends Entry>(records: Record<string, T>, now: number): R
   return out;
 }
 
-/** The notebook with every place, tag and list deleted, and the starter tags back as new. */
+/**
+ * The notebook with every place, tag and list deleted, and the starter tags back as new. The half
+ * millisecond of their `updatedAt` tells them from a tag that someone gave its first name back.
+ */
 export function eraseAll(d: Doc, now: number, starter: Doc): Doc {
   const tags = tombstones(d.tags, now);
   for (const t of Object.values(starter.tags)) {
-    tags[t.id] = { ...t, updatedAt: stampAfter(d.tags[t.id], now) };
+    tags[t.id] = { ...t, updatedAt: Math.floor(stampAfter(d.tags[t.id], now)) + 0.5 };
   }
   return {
     version: 1,
@@ -43,6 +46,8 @@ function revive<T extends Entry>(
   }
   return out;
 }
+
+const isMadeAgain = (tag: Tag): boolean => isAsMade(tag) && !Number.isInteger(tag.updatedAt);
 
 /** The undo of an erase: what was alive before comes back, newer than its deletion. */
 export function undoErase(current: Doc, before: Doc, now: number): Doc {
@@ -78,7 +83,7 @@ export function restoreBackup(current: Doc, backup: Doc, now: number): Doc {
   const tags = undelete(merged.tags, backup.tags, now);
   for (const [id, was] of Object.entries(backup.tags)) {
     const here: Tag | undefined = current.tags[id];
-    if (here && isAsMade(here) && was.updatedAt > 0 && !isAsMade(was))
+    if (here && isMadeAgain(here) && was.updatedAt > 0 && !isAsMade(was))
       tags[id] = { ...was, updatedAt: stampAfter(here, now) };
   }
   return {

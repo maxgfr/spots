@@ -5,6 +5,7 @@
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
+import { unlessErased } from "../store/store";
 import { type ImportCounts, restoreFile } from "./restore";
 import { getObject, type S3Credentials, S3Error, type S3Target } from "./s3";
 
@@ -45,7 +46,7 @@ export async function forgetS3Target(): Promise<void> {
 
 /** Joins the backup object with the notebook, and resolves to what it holds once that is stored. */
 export async function importFromS3(l: S3Link): Promise<ImportCounts> {
-  const file = await getObject(l, l);
+  const file = await unlessErased(() => getObject(l, l));
   if (!file) throw new S3Error("not-found", "The object is not in the bucket");
   const counts = await restoreFile(file.content);
   if (!counts) throw new S3Error("not-a-backup", "The object is not a spots backup");

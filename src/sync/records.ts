@@ -7,7 +7,7 @@
  * is sent as such, or the next device would bring its own back.
  */
 import { l, tr } from "../i18n";
-import { canonicalJson, normalizeDoc } from "../store/merge";
+import { canonicalJson, mergeItems, normalizeDoc } from "../store/merge";
 import { type Doc, type Entry, isFormerDeletion, type Place, type Tag } from "../store/model";
 import { isAsMade, STARTER_TAGS } from "../store/starter";
 
@@ -98,20 +98,10 @@ function pick(base: unknown, mine: unknown, theirs: unknown): unknown {
   throw new Clash();
 }
 
-/** The tags or the lists of a place, item by item, in the order of the side that changed it. */
 function pickItems(base: string[], mine: string[], theirs: string[]): string[] {
-  // Changed on one side only: as it is, its order included. The first tag is the main one.
-  if (sameRecord(theirs, base)) return mine;
-  if (sameRecord(mine, base)) return theirs;
-  const inAll = (list: string[]) =>
-    list.filter((x) => base.includes(x) && mine.includes(x) && theirs.includes(x));
-  const kept = pick(inAll(base), inAll(mine), inAll(theirs)) as string[];
-  const added = (list: string[]) => list.filter((x) => !base.includes(x));
-  // The same whichever device works it out.
-  const [first = [], second = []] = [added(mine), added(theirs)].sort((a, b) =>
-    canonicalJson(a) < canonicalJson(b) ? -1 : 1,
-  );
-  return [...new Set([...kept, ...first, ...second])];
+  const items = mergeItems(base, mine, theirs);
+  if (!items) throw new Clash();
+  return items;
 }
 
 const AT = ["lat", "lng"] as const;

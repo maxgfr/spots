@@ -69,6 +69,27 @@ export function merge(a: Doc, b: Doc): Doc {
   };
 }
 
+/**
+ * The tags or the lists of a place, changed on two sides since `base`: what each added or removed, in
+ * the order of the side that chose one, for the first tag is the main one. `undefined` when both did.
+ */
+export function mergeItems(base: string[], mine: string[], theirs: string[]): string[] | undefined {
+  if (same(theirs, base)) return mine;
+  if (same(mine, base)) return theirs;
+  const added = (list: string[]) => list.filter((x) => !base.includes(x));
+  const isOrdered = (list: string[]) =>
+    !same(list, [...base.filter((x) => list.includes(x)), ...added(list)]);
+  // The same whichever side works it out.
+  let [first, second] =
+    canonicalJson(added(mine)) < canonicalJson(added(theirs)) ? [mine, theirs] : [theirs, mine];
+  if (isOrdered(second)) {
+    if (isOrdered(first) && !same(first, second)) return undefined;
+    [first, second] = [second, first];
+  }
+  const kept = first.filter((x) => second.includes(x) || !base.includes(x));
+  return [...new Set([...kept, ...added(second)])];
+}
+
 type Fields = Record<string, unknown>;
 const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 

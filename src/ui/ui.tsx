@@ -229,3 +229,17 @@ export function StateToggles({
     </fieldset>
   );
 }
+
+/** That these fields, by name and with their new text, changed since the form was opened. */
+export function saidElsewhere(fields: (readonly [name: string, text: string])[]): string {
+  const said = fields.map(([name, text]) =>
+    text ? fmt(l("{name}: “{text}”", "{name} : « {text} »"), { name, text }) : name,
+  );
+  return fmt(
+    l(
+      "Changed elsewhere since you opened this form. {fields}. Save again to replace it with yours.",
+      "Modifié ailleurs depuis que tu as ouvert ce formulaire. {fields}. Enregistre à nouveau pour mettre ta version à la place.",
+    ),
+    { fields: [...new Set(said)].join(", ") },
+  );
+}

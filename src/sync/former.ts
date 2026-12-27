@@ -10,7 +10,7 @@ import { secureStorage } from "llm-connect";
 import { isWhole, parseOwnFile } from "../import/backup";
 import { withFormerDeletions } from "../store/merge";
 import type { Doc } from "../store/model";
-import { markFormerDeletions, mergeIn, notebookLoaded, stored } from "../store/store";
+import { markFormerDeletions, mergeIn, notebookLoaded, stored, unlessErased } from "../store/store";
 import { findGist, gistUrl, readGist } from "./gist";
 import { GitHubError, type GitHubErrorCode } from "./github";
 import { type FormerFile, leaveFormer, moved, rememberMove } from "./moved";
@@ -180,16 +180,12 @@ export function giveUpFormer(): Promise<void> {
  */
 export async function readFrom({ token, target }: FormerAccess): Promise<void> {
   await notebookLoaded;
-  const started = givenUp;
-  let link: FormerLink;
-  if (target) link = { token, ...target };
-  else {
+  const notebook = await unlessErased(async () => {
+    if (target) return readNotebook({ token, ...target });
     const { id, publicId } = await findGist(token);
     const gistId = id ?? publicId;
     if (!gistId) throw new GitHubError("not-found", "No gist of spots");
-    link = { kind: "gist", token, gistId };
-  }
-  const notebook = await readNotebook(link);
-  if (givenUp !== started) throw new Error("Everything was erased meanwhile");
+    return readNotebook({ kind: "gist", token, gistId });
+  });
   await takeIn(notebook);
 }

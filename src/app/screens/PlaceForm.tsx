@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { search } from "../../geo/geocode";
 import { l, plural, tr } from "../../i18n";
 import { showPoint } from "../../map/MapView";
+import { mergeItems } from "../../store/merge";
 import { type Place, type PlaceState, TAG_COLORS } from "../../store/model";
 import {
   addList,
@@ -25,6 +26,7 @@ import {
   ScreenHead,
   StarGlyph,
   StateToggles,
+  saidElsewhere,
   starKind,
   tagInk,
   toast,
@@ -37,24 +39,44 @@ interface Form extends Draft {
   rating?: number | undefined;
 }
 
-/** What is chosen now, over what another device may have added or removed since `was`. */
-function mergeItems(was: string[], now: string[], here: string[]): string[] {
-  if (was.length === here.length && was.every((x, i) => x === here[i])) return now;
-  const kept = here.filter((x) => now.includes(x) || !was.includes(x));
-  return [...kept, ...now.filter((x) => !was.includes(x) && !kept.includes(x))];
-}
-
 /** The fields of a place that the form changed: the others may have changed elsewhere meanwhile. */
 function changesOf(was: Place, now: Partial<Place>, here: Place): Partial<Place> {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(now) as (keyof Place)[])
     if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) out[k] = now[k];
   for (const k of ["tagIds", "listIds"] as const)
-    if (k in out) out[k] = mergeItems(was[k], now[k] ?? [], here[k]);
+    if (k in out) {
+      const mine = now[k] ?? [];
+      const added = here[k].filter((x) => !was[k].includes(x) && !mine.includes(x));
+      out[k] = mergeItems(was[k], mine, here[k]) ?? [...mine, ...added];
+    }
   // A position is one thing.
   if ("lat" in out || "lng" in out) Object.assign(out, { lat: now.lat, lng: now.lng });
   return out;
 }
+
+/** What this form would replace that changed elsewhere since it was opened. */
+function changedElsewhere(was: Place, now: Partial<Place>, here: Place): (keyof Place)[] {
+  const changed = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  return (Object.keys(now) as (keyof Place)[]).filter(
+    (k) =>
+      !Array.isArray(was[k]) &&
+      changed(now[k], was[k]) &&
+      changed(here[k], was[k]) &&
+      changed(now[k], here[k]),
+  );
+}
+
+const NAMES: { [K in keyof Place]?: ReturnType<typeof l> } = {
+  name: l("Name", "Nom"),
+  address: l("Address", "Adresse"),
+  note: l("Note", "Note"),
+  url: l("Link", "Lien"),
+  rating: l("Stars", "Étoiles"),
+  lat: l("Position", "Position"),
+  lng: l("Position", "Position"),
+  state: l("State", "État"),
+};
 
 export function NewPlace() {
   const d = draft.value;
@@ -194,6 +216,25 @@ function PlaceForm({ id, initial, from }: { id?: string; initial: Form; from?: P
       ...(url ? { url } : {}),
       ...(f.rating !== undefined ? { rating: f.rating } : {}),
     };
+    const all = { ...fields, url: url || undefined, rating: f.rating } as Partial<Place>;
+    const here = id === undefined ? undefined : doc.value.places[id];
+    const was = opened.current;
+    if (here && was && !gone) {
+      const fresh = changedElsewhere(was, all, here);
+      if (fresh.length > 0) {
+        // Said once: what is saved after that is chosen over it.
+        opened.current = {
+          ...was,
+          ...Object.fromEntries(fresh.map((k) => [k, here[k]])),
+        };
+        const told = fresh.map((k): [string, string] => {
+          const text = k === "state" || typeof here[k] !== "string" ? "" : here[k];
+          return [tr(NAMES[k] ?? l("Place", "Lieu")), text];
+        });
+        setError(saidElsewhere(told));
+        return;
+      }
+    }
     typed.current = false;
     if (isNew) {
       const p = addPlace({ ...fields, source: f.source });
@@ -201,14 +242,12 @@ function PlaceForm({ id, initial, from }: { id?: string; initial: Form; from?: P
       go({ name: "place", id: p.id }, { replace: true });
       toast(tr(l("Pinned", "Épinglé")));
     } else {
-      const all = { ...fields, url: url || undefined, rating: f.rating };
-      const here = doc.value.places[id];
       // Deleted meanwhile on another device: saving it here means it is wanted, as it was opened.
-      if (gone && opened.current) {
-        const { url: _url, rating: _rating, ...was } = opened.current;
-        restorePlace({ ...was, ...fields });
-      } else if (here && opened.current) {
-        const changes = changesOf(opened.current, all as Partial<Place>, here);
+      if (gone && was) {
+        const { url: _url, rating: _rating, ...rest } = was;
+        restorePlace({ ...rest, ...fields });
+      } else if (here && was) {
+        const changes = changesOf(was, all, here);
         if (Object.keys(changes).length > 0) updatePlace(id, changes);
       }
       back({ name: "place", id });

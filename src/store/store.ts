@@ -11,6 +11,7 @@
  * when IndexedDB refuses a write (see stash.ts).
  */
 import { computed, effect, signal } from "@preact/signals";
+import { moved } from "../sync/moved";
 import { sync } from "../sync/switch";
 import {
   holdsAll,
@@ -28,6 +29,7 @@ import {
   type Doc,
   type Entry,
   emptyDoc,
+  formerDeletion,
   type List,
   newId,
   type Place,
@@ -423,13 +425,25 @@ export function updatePlace(
   commit({ ...doc.value, places: { ...doc.value.places, [id]: next as unknown as Place } });
 }
 
+/**
+ * What is left of a record that is deleted. One from before the move to a storage of the person's own
+ * may still come back from a device that has yet to join: its deletion is then kept for that device,
+ * dated so as to hold against the version deleted here, and against no later edit.
+ */
+function deleted<T extends Entry>(cur: T): T {
+  const { createdAt, updatedAt } = cur;
+  return updatedAt > 0 && createdAt < (moved.value.at ?? 0)
+    ? formerDeletion(tombstone(cur, Date.now(), updatedAt + 1))
+    : tombstone(cur, Date.now(), stampAfter(cur));
+}
+
 /** Deletes a place, and gives it for an undo; undefined when it is deleted already. */
 export function deletePlace(id: string): Place | undefined {
   const cur = doc.value.places[id];
   if (!cur || cur.deletedAt !== undefined) return undefined;
   commit({
     ...doc.value,
-    places: { ...doc.value.places, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
+    places: { ...doc.value.places, [id]: deleted(cur) },
   });
   return cur;
 }
@@ -475,7 +489,7 @@ export function deleteTag(id: string): void {
   if (!cur) return;
   commit({
     ...doc.value,
-    tags: { ...doc.value.tags, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
+    tags: { ...doc.value.tags, [id]: deleted(cur) },
   });
 }
 
@@ -506,7 +520,7 @@ export function deleteList(id: string): void {
   if (!cur) return;
   commit({
     ...doc.value,
-    lists: { ...doc.value.lists, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
+    lists: { ...doc.value.lists, [id]: deleted(cur) },
   });
 }
 
@@ -541,9 +555,20 @@ export function markFormerDeletions(): void {
   if (!sameDoc(next, doc.value)) commit(next);
 }
 
+let erasures = 0;
+
+/** What `read` gives, unless everything was erased meanwhile: it is then not wanted any more. */
+export async function unlessErased<T>(read: () => Promise<T>): Promise<T> {
+  const before = erasures;
+  const given = await read();
+  if (erasures !== before) throw new Error("Everything was erased meanwhile");
+  return given;
+}
+
 /** Erases every place, tag and list (the starter tags come back); gives the notebook before, for an undo. */
 export function resetNotebook(): Doc {
   const before = doc.value;
+  erasures++;
   commit(eraseAll(before, Date.now(), starterDoc()));
   return before;
 }

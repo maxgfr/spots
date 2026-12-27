@@ -288,6 +288,58 @@ for (const deletedFirst of [true, false]) {
   });
 }
 
+for (const joined of [true, false]) {
+  test(`a place deleted since the move does not come back either, its device ${
+    joined ? "already" : "not yet"
+  } on the storage`, async ({ browser }) => {
+    const f = former("gist");
+    const remote: Remote = { calls: [], content: f.remote };
+    const github = fakeGithub();
+    const moved = async () => {
+      const page = await device(browser, f, remote);
+      await page.goto("./");
+      await expect(rows(page)).toHaveCount(3);
+      await expect.poll(() => hasToken(page)).toBe(false);
+      await serveGithub(page.context(), github);
+      return page;
+    };
+    const setUp = async (page: Page) => {
+      await page.goto("./#/sync");
+      await page.getByRole("button", { name: "Set up your storage" }).click();
+    };
+    const remove = async (page: Page) => {
+      await page.goto("./#/");
+      await rows(page).filter({ hasText: "Cambodge" }).click();
+      await page.getByRole("button", { name: "Edit" }).click();
+      await page.getByRole("button", { name: "Delete this place" }).click();
+      await expect(rows(page)).toHaveCount(2);
+    };
+    const first = await moved();
+    const second = await moved();
+    await setUp(first);
+    await connectGithub(first);
+    await expectConnected(first);
+    const code = await copySetupCode(first);
+    if (joined) {
+      await remove(first);
+      await first.goto("./#/sync");
+      await syncNow(first);
+    } else await remove(second);
+    await setUp(second);
+    await enterSetupCode(second, code);
+    await expectConnected(second);
+    await first.goto("./#/sync");
+    await syncNow(first);
+    for (const page of [first, second]) {
+      await page.goto("./#/");
+      await expect(rows(page)).toHaveCount(2);
+      expect((await names(page)).filter(Boolean)).toEqual(["Holybelly", "Le Syndicat"]);
+    }
+    await first.context().close();
+    await second.context().close();
+  });
+}
+
 test("the tabs still on the version before are told to stop sending", async ({ browser }) => {
   const f = former("gist");
   const remote: Remote = { calls: [], content: f.remote, fail: "offline" };
@@ -411,6 +463,27 @@ for (const [name, title, call] of [
     await page.context().close();
   });
 }
+
+test("a backup still on its way does not undo an erasure", async ({ browser }) => {
+  const f = former("s3");
+  let answer = () => {};
+  const hold = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const remote: Remote = { calls: [], content: f.remote, hold };
+  const page = await device(browser, f, remote);
+  await page.goto("./#/import");
+  await page.getByRole("button", { name: "Bring back the copy" }).click();
+  await expect.poll(() => remote.calls.length).toBe(1);
+  await page.goto("./#/menu");
+  await page.getByRole("button", { name: "Erase all data…" }).click();
+  await page.getByRole("button", { name: "Erase everything" }).click();
+  await expect(page.getByText("Notebook erased")).toBeVisible();
+  answer();
+  await page.waitForTimeout(500);
+  expect((await names(page)).filter(Boolean)).toEqual([]);
+  await page.context().close();
+});
 
 test("a remembered backup can be forgotten without being read", async ({ browser }) => {
   const f = former("s3");

@@ -119,6 +119,11 @@ describe("restoreBackup, after erasing everything", () => {
     expect(merge(out, erased).tags[food.id]?.name).toBe("Bistros");
     expect(merge(out, erased).tags[drinks.id]?.deletedAt).toBeDefined();
 
+    // Without an erasure, the name that was given back is the later choice.
+    const back = { ...food, updatedAt: 150 };
+    const same = { ...backup, tags: { ...backup.tags, [food.id]: back } };
+    expect(restoreBackup(same, backup, 200).tags[food.id]).toEqual(back);
+
     // Renamed here since: that is a choice too, and the later one.
     const renamed = { ...food, name: "Eat", updatedAt: 150 };
     const chosen = { ...erased, tags: { ...erased.tags, [food.id]: renamed } };

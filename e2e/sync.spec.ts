@@ -368,6 +368,67 @@ test("a form being filled in keeps what is typed, and undoes nothing of the othe
   await close(phone, computer);
 });
 
+test("what changed elsewhere is said before a form replaces it", async ({ browser }) => {
+  const page = await newDevice(browser, async () => {});
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  // As a sync does, from another tab.
+  const tab = await page.context().newPage();
+  await tab.goto("./");
+  const write = async (on: Page, note: string) => {
+    await edit(on);
+    await on.getByLabel("Note").fill(note);
+  };
+  // The form's page hears of it after the app does: this listener comes second.
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    Object.assign(window, { heard });
+    new BroadcastChannel("spots-notebook").addEventListener("message", (e) => heard.push(e.data));
+  });
+  const heard = (text: string) =>
+    expect
+      .poll(() => page.evaluate(() => (window as unknown as { heard: string[] }).heard.join()))
+      .toContain(text);
+  await write(page, "Terrace");
+  await write(tab, "Closed on Monday");
+  await save(tab);
+  await heard("Closed on Monday");
+  await save(page);
+  await expect(page.getByRole("alert")).toContainText("Closed on Monday");
+  expect((await place(page))?.note).toBe("Closed on Monday");
+  // Changed once more: said once more.
+  await write(tab, "Closed on Tuesday");
+  await save(tab);
+  await heard("Closed on Tuesday");
+  await save(page);
+  await expect(page.getByRole("alert")).toContainText("Closed on Tuesday");
+  await save(page);
+  await expect.poll(async () => (await place(page))?.note).toBe("Terrace");
+
+  // A list, the same.
+  await page.goto("./#/lists");
+  await page.getByRole("textbox").last().fill("Lisbon");
+  await page.getByRole("button", { name: "Create" }).click();
+  const describe = async (on: Page, text: string) => {
+    await on.goto("./#/lists");
+    await on.getByRole("button", { name: /Lisbon/ }).click();
+    await on.getByRole("button", { name: "Rename" }).click();
+    await on.getByLabel("Description").fill(text);
+  };
+  const description = async () =>
+    Object.values((await stored(page)).lists).find((x) => x.name === "Lisbon")?.description;
+  await describe(page, "In May");
+  await describe(tab, "In June");
+  await save(tab);
+  await heard("In June");
+  await save(page);
+  await expect(page.getByRole("alert")).toContainText("In June");
+  expect(await description()).toBe("In June");
+  await save(page);
+  await expect.poll(description).toBe("In May");
+  await close(page);
+});
+
 test("a list renamed on two devices, or deleted while it is typed, loses neither", async ({
   browser,
 }) => {

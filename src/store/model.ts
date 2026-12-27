@@ -103,8 +103,8 @@ export function tombstone<T extends Entry>(record: T, deletedAt: number, updated
 }
 
 /**
- * A deletion made in the former sync, kept with its date by every device that shares the notebook:
- * one that joins with an older copy would bring the record back. It is told by the half millisecond
+ * The deletion of a record that the former sync had, kept with its date by every device that shares
+ * the notebook: one that joins with an older copy would bring the record back. It is told by the half millisecond
  * of its `deletedAt`, a number like any other for the versions before.
  */
 export function formerDeletion<T extends Entry>(record: T): T {

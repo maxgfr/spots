@@ -151,6 +151,7 @@ export async function serveS3(context: BrowserContext, remote: Remote): Promise<
     });
     const error = (status: number, code: string) =>
       route.fulfill({ status, headers, body: `<Error><Code>${code}</Code></Error>` });
+    await remote.hold;
     if (given.authorization !== expected.headers.authorization)
       return error(403, "SignatureDoesNotMatch");
     if (remote.fail === "offline") return route.abort();

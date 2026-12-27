@@ -132,6 +132,24 @@ describe("one place edited on two devices", () => {
       });
   });
 
+  test("keeps the main tag one device chose, whatever the other adds or removes", () => {
+    const was = place({ tagIds: ["food", "drinks"] });
+    const tags = (mine: string[], theirs: string[]) => {
+      const [m, t] = [place({ tagIds: mine, updatedAt: 20 }), place({ tagIds: theirs })];
+      const merged = mergeRecord(KEY, was, m, t) as Place | undefined;
+      expect(mergeRecord(KEY, was, t, m)).toEqual(merged);
+      return merged?.tagIds;
+    };
+    expect(tags(["coffee", "food", "drinks"], ["food"])).toEqual(["coffee", "food"]);
+    expect(tags(["drinks", "food"], ["food", "drinks", "late"])).toEqual([
+      "drinks",
+      "food",
+      "late",
+    ]);
+    // Each chose its own.
+    expect(tags(["coffee", "food"], ["ramen", "food"])).toBeUndefined();
+  });
+
   test("decides nothing when both changed the same thing", () => {
     expect(merge({ note: "Terrace" }, { note: "Closed on Monday" })).toBeUndefined();
     // A position is one thing: half of each would be a third place.
