@@ -159,8 +159,16 @@ test("two devices that edited the same place keep both edits", async ({ browser 
       tagIds: ["starter-food"],
     });
   expect(await place(phone)).toEqual(await place(computer));
+  await close(phone, computer);
+});
 
-  // The same field: the last one shows, and the other is set aside, for either to put back.
+test("the same field edited on two devices: one shows, the other is set aside for either to put back", async ({
+  browser,
+}) => {
+  const github = fakeGithub();
+  const { page: phone, code } = await first(browser, github);
+  const computer = await another(browser, github, code);
+
   await phone.context().setOffline(true);
   await edit(phone);
   await phone.getByLabel("Note").fill("Closed on Monday");
@@ -313,20 +321,23 @@ test("a change is sent, and another device's comes, without opening the sync scr
   await close(phone, computer);
 });
 
-test("a form being filled in keeps what is typed, and undoes nothing of the other device", async ({
-  browser,
-}) => {
+/** Two devices with the same places, and a second tab on the first one: it syncs while a form stays open there. */
+async function withSecondTab(browser: Browser) {
   const github = fakeGithub();
   const { page: phone, code } = await first(browser, github);
   await phone.goto("./#/");
   await pinBySearch(phone, "syndicat", /Le Syndicat/);
   await sync(phone);
   const computer = await another(browser, github, code);
-
-  const original = await place(phone);
-  // Syncs from a second tab, so that the form of the first one stays open.
   const tab = await phone.context().newPage();
   await tab.goto("./");
+  return { phone, computer, tab };
+}
+
+test("a form being filled in keeps what is typed, and undoes nothing of the other device", async ({
+  browser,
+}) => {
+  const { phone, computer, tab } = await withSecondTab(browser);
   await edit(phone);
   await phone.getByLabel("Note").fill("Ask for the terrace");
   await edit(computer);
@@ -345,10 +356,14 @@ test("a form being filled in keeps what is typed, and undoes nothing of the othe
       note: "Ask for the terrace",
       tagIds: ["starter-food", "starter-drinks"],
     });
-  await sync(tab);
-  await sync(computer);
+  await close(phone, computer);
+});
 
-  // Deleted elsewhere while something is typed for it: said, kept, and put back when it is saved.
+test("a place deleted elsewhere while its form is filled in is said, kept, and put back when saved", async ({
+  browser,
+}) => {
+  const { phone, computer, tab } = await withSecondTab(browser);
+  const original = await place(phone);
   await edit(phone);
   await phone.getByLabel("Note").fill("Closed on Monday");
   await remove(computer);
