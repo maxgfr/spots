@@ -1,15 +1,17 @@
 /**
  * Linking a phone with a QR code: a notebook does not fit in one, so the code carries the
- * sync access instead. The computer encrypts the GitHub token (and, for a repository, where
- * the file is) under a one-time pairing code it shows beside the QR; the phone opens the
- * link, is asked for the code and connects to the same sync. The payload rides in the URL
- * fragment, so it never reaches a server, and it stops working after ten minutes.
+ * sync access instead. The computer encrypts the setup code of its storage under a one-time
+ * pairing code it shows beside the QR; the phone opens the link, is asked for the code and
+ * connects to the same storage. The payload rides in the URL fragment, so it never reaches a
+ * server, and it stops working after ten minutes.
  *
  * Payload: base64url of the format in pairFormat.ts (version 2: Argon2id and
- * XChaCha20-Poly1305 via pqbox) around the JSON `{ token, exp, target?, backup? }`. `target` is
- * the repository file; without it the sync is the account's gist. `backup` is the repository
- * the computer backs up to by hand (`{ token?, owner, repo, branch, path }`, the token left out
- * when it is the sync's own, to keep the QR code light).
+ * XChaCha20-Poly1305 via pqbox) around the JSON `{ setup, exp }`.
+ *
+ * A device not updated yet shows `{ token, exp, target?, backup? }`, the access to the former sync,
+ * which is still read. `target` is the repository file; without it the sync is the account's gist.
+ * `backup` is the repository it backs up to by hand (`{ token?, owner, repo, branch, path }`, the
+ * token left out when it is the sync's own).
  *
  * The cryptography (pairCrypto.ts) runs in a Web Worker, `pair-worker.js`, so neither pqbox's
  * WebAssembly nor the Argon2id derivation touch the page's thread; without workers (tests) it
@@ -25,7 +27,7 @@ import {
   PAIR_SALT_BYTES,
   PAIR_VERSION,
 } from "./pairFormat";
-import { cleanPath, parseRepo, type RepoTarget } from "./repo";
+import { cleanPath, isRepo, type RepoTarget } from "./repo";
 
 export {
   CODE_ALPHABET,
@@ -86,20 +88,23 @@ export interface PairTarget extends RepoTarget {
   kind: "repo";
 }
 
-/** The repository backup a pairing hands over, with the token that writes to it. */
+/** The repository of a former backup, with its token. */
 export interface PairBackup extends RepoTarget {
   token: string;
 }
 
 /**
- * What a pairing hands over: the token, the repository file unless the sync is a gist, and
- * the repository the computer backs up to, when it has one.
+ * The access to the former sync: the token, the repository file unless it is a gist, and the
+ * repository the computer backs up to, when it has one.
  */
-export interface PairAccess {
+export interface FormerAccess {
   token: string;
   target?: PairTarget;
   backup?: PairBackup;
 }
+
+/** What a pairing hands over: the setup code of the storage, but from a device not updated yet. */
+export type PairAccess = { setup: string } | FormerAccess;
 
 /** A repository file as it came out of the payload, or null when it is not a well-formed one. */
 function readRepoFile(raw: unknown): RepoTarget | null {
@@ -107,8 +112,7 @@ function readRepoFile(raw: unknown): RepoTarget | null {
   const { owner, repo, branch, path } = raw as Record<string, unknown>;
   if (typeof owner !== "string" || typeof repo !== "string") return null;
   if (typeof branch !== "string" || !branch || typeof path !== "string" || !path) return null;
-  const ref = parseRepo(`${owner}/${repo}`);
-  if (ref?.owner !== owner || ref.repo !== repo || cleanPath(path) !== path) return null;
+  if (!isRepo({ owner, repo }) || cleanPath(path) !== path) return null;
   return { owner, repo, branch, path };
 }
 
@@ -162,28 +166,16 @@ export function isCode(input: string): boolean {
   return c.length === CODE_LENGTH && [...c].every((ch) => CODE_ALPHABET.includes(ch));
 }
 
-/** The backup as the payload carries it: only its fields, the token left out when it is the sync's. */
-function backupField({ token, owner, repo, branch, path }: PairBackup, syncToken: string) {
-  return { ...(token === syncToken ? {} : { token }), owner, repo, branch, path };
-}
-
 /**
- * A pairing for `access`: the link to put in the QR (`base` is the app's address, the payload
+ * A pairing for a setup code: the link to put in the QR (`base` is the app's address, the payload
  * goes in its fragment) and the code to show beside it.
  */
 export async function createPairing(
-  { token, target, backup }: PairAccess,
+  setup: string,
   now: number,
   base: string,
 ): Promise<{ url: string; code: string; payload: string }> {
-  const plain = new TextEncoder().encode(
-    JSON.stringify({
-      token,
-      exp: now + PAIR_TTL_MS,
-      ...(target ? { target } : {}),
-      ...(backup ? { backup: backupField(backup, token) } : {}),
-    }),
-  );
+  const plain = new TextEncoder().encode(JSON.stringify({ setup, exp: now + PAIR_TTL_MS }));
   const res = await runPairCrypto({ op: "create", plain });
   if (res.op !== "create") throw new Error("pairing worker answered the wrong request");
   const { code, bytes } = res;
@@ -210,15 +202,19 @@ export async function openPairing(payload: string, code: string, now: number): P
   } catch {
     throw new PairError("malformed");
   }
-  const { token, exp, target, backup } = (data ?? {}) as {
+  const { setup, token, exp, target, backup } = (data ?? {}) as {
+    setup?: unknown;
     token?: unknown;
     exp?: unknown;
     target?: unknown;
     backup?: unknown;
   };
-  if (typeof token !== "string" || !token || typeof exp !== "number") {
-    throw new PairError("malformed");
+  if (typeof exp !== "number") throw new PairError("malformed");
+  if (typeof setup === "string" && setup) {
+    if (now > exp) throw new PairError("expired");
+    return { setup };
   }
+  if (typeof token !== "string" || !token) throw new PairError("malformed");
   // No target: a gist sync.
   const repo = target === undefined ? null : readTarget(target);
   if (target !== undefined && !repo) throw new PairError("malformed");

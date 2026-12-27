@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { merge, normalizeDoc, normalizeRating, purgeTombstones, sameDoc } from "./merge";
+import { holdsAll, merge, normalizeDoc, normalizeRating, sameDoc } from "./merge";
 import type { Doc, Place, Tag } from "./model";
 import { emptyDoc } from "./model";
 
@@ -138,19 +138,14 @@ describe("merge laws (seeded fuzz)", () => {
   });
 });
 
-describe("purgeTombstones", () => {
-  const day = 24 * 60 * 60 * 1000;
-  const now = 1000 * day;
-
-  test("drops old tombstones only", () => {
-    const doc = docOf(
-      place("old", now - 100 * day, { deletedAt: now - 100 * day }),
-      place("recent", now - 10 * day, { deletedAt: now - 10 * day }),
-      place("alive", now - 500 * day),
-    );
-    expect(Object.keys(purgeTombstones(doc, now).places).sort()).toEqual(["alive", "recent"]);
-    expect(Object.keys(purgeTombstones(doc, now, 5 * day).places)).toEqual(["alive"]);
-    expect(Object.keys(doc.places)).toHaveLength(3);
+describe("holdsAll", () => {
+  test("tells a notebook read whole from one that lost records", () => {
+    const whole = docOf(place("a", 1), place("b", 2));
+    expect(holdsAll(whole, JSON.parse(JSON.stringify(whole)))).toBe(true);
+    const damaged = { ...whole, places: { ...whole.places, b: { id: "b", name: "No position" } } };
+    const read = normalizeDoc(damaged);
+    expect(read && holdsAll(read, damaged)).toBe(false);
+    expect(read && holdsAll(read, null)).toBe(false);
   });
 });
 

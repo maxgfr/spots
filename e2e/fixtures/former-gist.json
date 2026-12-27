@@ -1,0 +1,47 @@
+{
+  "localStorage": {
+    "spots:lang": "en",
+    "spots:github-link": "{\"model\":\"\",\"publicOk\":false,\"kind\":\"gist\",\"login\":\"tester\",\"gistId\":\"g1\",\"rememberKey\":true}",
+    "spots:prefs": "{\"theme\":\"system\",\"view\":null}"
+  },
+  "databases": {
+    "spots": {
+      "version": 1,
+      "stores": {
+        "notebook": {
+          "keyPath": null,
+          "records": [
+            [
+              "doc",
+              "{\"version\":1,\"places\":{\"71624256-0dac-4bd0-a966-44d024fda35a\":{\"id\":\"71624256-0dac-4bd0-a966-44d024fda35a\",\"name\":\"Le Petit Cambodge\",\"address\":\"Rue Alibert, 75010 Paris\",\"lat\":48.8738,\"lng\":2.3705,\"note\":\"\",\"tagIds\":[\"starter-food\"],\"listIds\":[],\"state\":\"try\",\"createdAt\":1798409374758,\"updatedAt\":1798409374758,\"source\":\"search\"},\"00463d2b-de6e-4903-a04c-92e39cb8e7f7\":{\"name\":\"Holybelly\",\"address\":\"Rue Lucien Sampaix, 75010 Paris\",\"lat\":48.8716,\"lng\":2.3612,\"note\":\"\",\"tagIds\":[\"starter-coffee\"],\"listIds\":[],\"state\":\"try\",\"source\":\"search\",\"id\":\"00463d2b-de6e-4903-a04c-92e39cb8e7f7\",\"createdAt\":1798409380240,\"updatedAt\":1798409380240}},\"tags\":{\"starter-food\":{\"id\":\"starter-food\",\"name\":\"Food\",\"color\":\"vermilion\",\"icon\":\"utensils\",\"createdAt\":0,\"updatedAt\":0},\"starter-coffee\":{\"id\":\"starter-coffee\",\"name\":\"Coffee\",\"color\":\"green\",\"icon\":\"coffee\",\"createdAt\":0,\"updatedAt\":0},\"starter-drinks\":{\"id\":\"starter-drinks\",\"name\":\"Drinks\",\"color\":\"plum\",\"icon\":\"wine\",\"createdAt\":0,\"updatedAt\":0},\"starter-shops\":{\"id\":\"starter-shops\",\"name\":\"Shops\",\"color\":\"mustard\",\"icon\":\"shop\",\"createdAt\":0,\"updatedAt\":0},\"starter-see\":{\"id\":\"starter-see\",\"name\":\"To see\",\"color\":\"cobalt\",\"icon\":\"landmark\",\"createdAt\":0,\"updatedAt\":0}},\"lists\":{}}"
+            ]
+          ]
+        }
+      }
+    },
+    "spots-github": {
+      "version": 1,
+      "stores": {
+        "kv": {
+          "keyPath": null,
+          "records": [
+            [
+              "api-key",
+              {
+                "base64": "A1BRQgIxAd0xzXjSjlMazHpqDhEsQyTalvvVeT2+9LM8JIemffu6gPknMe+JkscCtQj3xjt4yzhz"
+              }
+            ],
+            [
+              "data-key",
+              {
+                "base64": "Ax+EnkeGZ5eIROx4qNEUbFw08ylnQP7incNRZk8xjPZ2"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "remote": "{\"app\":\"spots\",\"version\":1,\"doc\":{\"version\":1,\"places\":{\"71624256-0dac-4bd0-a966-44d024fda35a\":{\"id\":\"71624256-0dac-4bd0-a966-44d024fda35a\",\"name\":\"Le Petit Cambodge\",\"address\":\"Rue Alibert, 75010 Paris\",\"lat\":48.8738,\"lng\":2.3705,\"note\":\"\",\"tagIds\":[\"starter-food\"],\"listIds\":[],\"state\":\"try\",\"createdAt\":1798409374758,\"updatedAt\":1798409374758,\"source\":\"search\"},\"519fa000-479c-4da7-9bf5-23bf59bd3c6b\":{\"name\":\"Le Syndicat\",\"address\":\"Rue du Faubourg Saint-Denis, 75010 Paris\",\"lat\":48.8703,\"lng\":2.3555,\"note\":\"\",\"tagIds\":[\"starter-drinks\"],\"listIds\":[],\"state\":\"try\",\"source\":\"search\",\"id\":\"519fa000-479c-4da7-9bf5-23bf59bd3c6b\",\"createdAt\":1798409376456,\"updatedAt\":1798409376456}},\"tags\":{\"starter-food\":{\"id\":\"starter-food\",\"name\":\"Food\",\"color\":\"vermilion\",\"icon\":\"utensils\",\"createdAt\":0,\"updatedAt\":0},\"starter-coffee\":{\"id\":\"starter-coffee\",\"name\":\"Coffee\",\"color\":\"green\",\"icon\":\"coffee\",\"createdAt\":0,\"updatedAt\":0},\"starter-drinks\":{\"id\":\"starter-drinks\",\"name\":\"Drinks\",\"color\":\"plum\",\"icon\":\"wine\",\"createdAt\":0,\"updatedAt\":0},\"starter-shops\":{\"id\":\"starter-shops\",\"name\":\"Shops\",\"color\":\"mustard\",\"icon\":\"shop\",\"createdAt\":0,\"updatedAt\":0},\"starter-see\":{\"id\":\"starter-see\",\"name\":\"To see\",\"color\":\"cobalt\",\"icon\":\"landmark\",\"createdAt\":0,\"updatedAt\":0}},\"lists\":{}}}\n",
+  "gistId": "g1"
+}

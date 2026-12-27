@@ -338,7 +338,7 @@ Tactile pills with a confident weight.
 - **Shape:** fully rounded (radius half of a 44px height).
 - **Default:** paper with a 1.5px strong-hairline border, ink text in Figtree 700; hover to paper wash. Three sit in an equal grid under a place (Y aller, Ouvrir, Zoomer).
 - **Primary:** vermilion, no border, white text; hover to fired vermilion.
-- **Shell:** cobalt with white text, for confirmations inside management screens (create list, choose a file, connect a Gist).
+- **Shell:** cobalt with white text, for confirmations inside management screens (create list, choose a file, bring back a copy).
 - **Danger:** default button with red text.
 - **Disabled:** 50% opacity, not-allowed cursor.
 - **Icon buttons:** 44px circles, transparent, paper-wash hover. On the bar they are 42px with a 12% white hover.

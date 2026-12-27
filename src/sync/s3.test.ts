@@ -1,15 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   cleanEndpoint,
-  cleanKey,
-  cleanTarget,
-  corsConfig,
   endpointHost,
   errorCode,
   getObject,
-  iamPolicy,
   objectUrl,
-  putObject,
   S3Error,
   type S3Target,
 } from "./s3";
@@ -91,18 +86,9 @@ describe("object URLs", () => {
   });
 
   test("cleaning", () => {
-    expect(cleanKey("")).toBe("spots.json");
-    expect(cleanKey(" /a//./../b.json ")).toBe("a/b.json");
     expect(cleanEndpoint("  ")).toBe("");
     expect(cleanEndpoint("https://minio.local:9000/")).toBe("https://minio.local:9000");
     expect(() => cleanEndpoint("ftp://x")).toThrow(S3Error);
-    expect(cleanTarget({ ...aws, region: " ", bucket: " notes " })).toEqual({
-      ...aws,
-      endpoint: "",
-      region: "us-east-1",
-    });
-    expect(() => cleanTarget({ ...aws, bucket: "a/b" })).toThrow(S3Error);
-    expect(() => cleanTarget({ ...aws, region: "eu west" })).toThrow(S3Error);
   });
 });
 
@@ -146,7 +132,6 @@ describe("requests", () => {
     for (const [code, status, expected] of cases) {
       mockFetch(() => xmlError(code, status));
       expect([code, await codeOf(getObject(keys, aws))]).toEqual([code, expected]);
-      expect([code, await codeOf(putObject(keys, aws, "{}"))]).toEqual([code, expected]);
     }
     mockFetch(() => new Response("", { status: 403 }));
     expect(await codeOf(getObject(keys, aws))).toBe("auth");
@@ -165,58 +150,12 @@ describe("requests", () => {
     expect((caught as S3Error).message).toContain("CORS");
   });
 
-  test("UTF-8 content goes and comes back whole, its hash signed", async () => {
-    const stored = new Map<string, Uint8Array<ArrayBuffer>>();
-    const calls = mockFetch(async (url, init) => {
-      if (init.method === "PUT") {
-        const body = new Uint8Array(init.body as Uint8Array);
-        const hash = new Bun.CryptoHasher("sha256").update(body).digest("hex");
-        const h = init.headers as Record<string, string>;
-        if (h["x-amz-content-sha256"] !== hash) return xmlError("XAmzContentSHA256Mismatch", 400);
-        stored.set(url.pathname, body);
-        return new Response(null, { headers: { ETag: '"v1"' } });
-      }
-      const body = stored.get(url.pathname);
-      return body ? new Response(body, { headers: { ETag: '"v1"' } }) : xmlError("NoSuchKey", 404);
-    });
-    const target = { ...aws, key: "dossier/été.json" };
+  test("UTF-8 content comes back whole, from a key that is not ASCII", async () => {
     const content = JSON.stringify({ name: "Café de l'Été ☕ 東京" });
-    expect(await getObject(keys, target)).toBeNull();
-    expect(await putObject(keys, target, content)).toBe('"v1"');
+    const calls = mockFetch(() => new Response(content, { headers: { ETag: '"v1"' } }));
+    const target = { ...aws, key: "dossier/été.json" };
     expect(await getObject(keys, target)).toEqual({ content, etag: '"v1"' });
-    const put = calls.find((c) => c.init.method === "PUT");
-    expect((put?.init.headers as Record<string, string> | undefined)?.["Content-Type"]).toBe(
-      "application/json",
-    );
-    expect(put?.url.pathname).toBe("/dossier/%C3%A9t%C3%A9.json");
-  });
-});
-
-describe("bucket setup snippets", () => {
-  test("CORS allows this origin only", () => {
-    expect(JSON.parse(corsConfig("https://spots.maxgfr.fr"))).toEqual([
-      {
-        AllowedOrigins: ["https://spots.maxgfr.fr"],
-        AllowedMethods: ["GET", "PUT", "HEAD"],
-        AllowedHeaders: ["*"],
-        ExposeHeaders: ["ETag"],
-        MaxAgeSeconds: 3000,
-      },
-    ]);
-  });
-
-  test("the policy reads and writes one object", () => {
-    const p = JSON.parse(iamPolicy("notes", "/backups/spots.json"));
-    expect(p.Statement).toEqual([
-      {
-        Effect: "Allow",
-        Action: ["s3:GetObject", "s3:PutObject"],
-        Resource: "arn:aws:s3:::notes/backups/spots.json",
-      },
-    ]);
-    expect(JSON.parse(iamPolicy("", "")).Statement[0].Resource).toBe(
-      "arn:aws:s3:::<bucket>/spots.json",
-    );
+    expect(calls[0]?.url.pathname).toBe("/dossier/%C3%A9t%C3%A9.json");
   });
 });
 

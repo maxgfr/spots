@@ -1,0 +1,46 @@
+{
+  "localStorage": {
+    "spots:lang": "en",
+    "spots:prefs": "{\"theme\":\"system\",\"view\":{\"lng\":2.3612000000000535,\"lat\":48.8716,\"zoom\":6.106329360166264}}",
+    "spots:github-repo": "{\"model\":\"\",\"publicOk\":false,\"owner\":\"tester\",\"repo\":\"notes\",\"branch\":\"main\",\"path\":\"spots.json\",\"login\":\"tester\",\"rememberKey\":true}"
+  },
+  "databases": {
+    "spots": {
+      "version": 1,
+      "stores": {
+        "notebook": {
+          "keyPath": null,
+          "records": [
+            [
+              "doc",
+              "{\"version\":1,\"places\":{\"d6aa1329-4689-41db-b4d7-a495d5d97d6b\":{\"id\":\"d6aa1329-4689-41db-b4d7-a495d5d97d6b\",\"name\":\"\",\"address\":\"\",\"lat\":0,\"lng\":0,\"note\":\"\",\"tagIds\":[],\"listIds\":[],\"state\":\"try\",\"createdAt\":1798409396622,\"updatedAt\":1798409396622,\"deletedAt\":1798409396622},\"9b7bc074-f860-4a16-825b-ac71673ab7f7\":{\"name\":\"Holybelly\",\"address\":\"Rue Lucien Sampaix, 75010 Paris\",\"lat\":48.8716,\"lng\":2.3612,\"note\":\"\",\"tagIds\":[\"starter-coffee\"],\"listIds\":[],\"state\":\"try\",\"source\":\"search\",\"id\":\"9b7bc074-f860-4a16-825b-ac71673ab7f7\",\"createdAt\":1798409397570,\"updatedAt\":1798409397570}},\"tags\":{\"starter-food\":{\"id\":\"starter-food\",\"name\":\"Food\",\"color\":\"vermilion\",\"icon\":\"utensils\",\"createdAt\":0,\"updatedAt\":0},\"starter-coffee\":{\"id\":\"starter-coffee\",\"name\":\"Coffee\",\"color\":\"green\",\"icon\":\"coffee\",\"createdAt\":0,\"updatedAt\":0},\"starter-drinks\":{\"id\":\"starter-drinks\",\"name\":\"Drinks\",\"color\":\"plum\",\"icon\":\"wine\",\"createdAt\":0,\"updatedAt\":0},\"starter-shops\":{\"id\":\"starter-shops\",\"name\":\"Shops\",\"color\":\"mustard\",\"icon\":\"shop\",\"createdAt\":0,\"updatedAt\":0},\"starter-see\":{\"id\":\"starter-see\",\"name\":\"To see\",\"color\":\"cobalt\",\"icon\":\"landmark\",\"createdAt\":0,\"updatedAt\":0}},\"lists\":{}}"
+            ]
+          ]
+        }
+      }
+    },
+    "spots-github-repo": {
+      "version": 1,
+      "stores": {
+        "kv": {
+          "keyPath": null,
+          "records": [
+            [
+              "api-key",
+              {
+                "base64": "A1BRQgIxAVDTQj7awrb8wFFyN7bWs0MKW3rcJ9HdjjM+C0lxp91AQ/afXA8EmL0JdnBc1EqCjOFs"
+              }
+            ],
+            [
+              "data-key",
+              {
+                "base64": "AyxieDGPeUPJlYRFnEvefPA2O5lIqjAlCaCJsuvtu3v8"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "remote": "{\n  \"app\": \"spots\",\n  \"version\": 1,\n  \"exportedAt\": \"2026-12-27T22:09:56.144Z\",\n  \"doc\": {\n    \"version\": 1,\n    \"places\": {\n      \"d6aa1329-4689-41db-b4d7-a495d5d97d6b\": {\n        \"name\": \"Le Petit Cambodge\",\n        \"address\": \"Rue Alibert, 75010 Paris\",\n        \"lat\": 48.8738,\n        \"lng\": 2.3705,\n        \"note\": \"\",\n        \"tagIds\": [\n          \"starter-food\"\n        ],\n        \"listIds\": [],\n        \"state\": \"try\",\n        \"source\": \"search\",\n        \"id\": \"d6aa1329-4689-41db-b4d7-a495d5d97d6b\",\n        \"createdAt\": 1798409396041,\n        \"updatedAt\": 1798409396041\n      }\n    },\n    \"tags\": {\n      \"starter-food\": {\n        \"id\": \"starter-food\",\n        \"name\": \"Food\",\n        \"color\": \"vermilion\",\n        \"icon\": \"utensils\",\n        \"createdAt\": 0,\n        \"updatedAt\": 0\n      },\n      \"starter-coffee\": {\n        \"id\": \"starter-coffee\",\n        \"name\": \"Coffee\",\n        \"color\": \"green\",\n        \"icon\": \"coffee\",\n        \"createdAt\": 0,\n        \"updatedAt\": 0\n      },\n      \"starter-drinks\": {\n        \"id\": \"starter-drinks\",\n        \"name\": \"Drinks\",\n        \"color\": \"plum\",\n        \"icon\": \"wine\",\n        \"createdAt\": 0,\n        \"updatedAt\": 0\n      },\n      \"starter-shops\": {\n        \"id\": \"starter-shops\",\n        \"name\": \"Shops\",\n        \"color\": \"mustard\",\n        \"icon\": \"shop\",\n        \"createdAt\": 0,\n        \"updatedAt\": 0\n      },\n      \"starter-see\": {\n        \"id\": \"starter-see\",\n        \"name\": \"To see\",\n        \"color\": \"cobalt\",\n        \"icon\": \"landmark\",\n        \"createdAt\": 0,\n        \"updatedAt\": 0\n      }\n    },\n    \"lists\": {}\n  }\n}\n"
+}

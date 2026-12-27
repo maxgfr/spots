@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { search } from "../../geo/geocode";
 import { l, plural, tr } from "../../i18n";
 import { showPoint } from "../../map/MapView";
-import { type PlaceState, TAG_COLORS } from "../../store/model";
+import { type Place, type PlaceState, TAG_COLORS } from "../../store/model";
 import {
   addList,
   addPlace,
@@ -35,6 +35,25 @@ import { back, type Draft, draft, go, leftEdit } from "../state";
 interface Form extends Draft {
   state: PlaceState;
   rating?: number | undefined;
+}
+
+/** What is chosen now, over what another device may have added or removed since `was`. */
+function mergeItems(was: string[], now: string[], here: string[]): string[] {
+  if (was.length === here.length && was.every((x, i) => x === here[i])) return now;
+  const kept = here.filter((x) => now.includes(x) || !was.includes(x));
+  return [...kept, ...now.filter((x) => !was.includes(x) && !kept.includes(x))];
+}
+
+/** The fields of a place that the form changed: the others may have changed elsewhere meanwhile. */
+function changesOf(was: Place, now: Partial<Place>, here: Place): Partial<Place> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(now) as (keyof Place)[])
+    if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) out[k] = now[k];
+  for (const k of ["tagIds", "listIds"] as const)
+    if (k in out) out[k] = mergeItems(was[k], now[k] ?? [], here[k]);
+  // A position is one thing.
+  if ("lat" in out || "lng" in out) Object.assign(out, { lat: now.lat, lng: now.lng });
+  return out;
 }
 
 export function NewPlace() {
@@ -68,6 +87,7 @@ export function EditPlace({ id }: { id: string }) {
   return (
     <PlaceForm
       id={id}
+      from={leftEdit.peek()?.id === id ? (leftEdit.peek()?.from ?? p) : p}
       initial={{
         name: p.name,
         address: p.address,
@@ -86,13 +106,16 @@ export function EditPlace({ id }: { id: string }) {
   );
 }
 
-function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
+function PlaceForm({ id, initial, from }: { id?: string; initial: Form; from?: Place }) {
   const [f, setF] = useState<Form>(initial);
   const [newTag, setNewTag] = useState<string | null>(null);
   const [newList, setNewList] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isNew = id === undefined;
+  /** The place as this form opened it: only what differs from it is saved. */
+  const opened = useRef(from);
+  const gone = id !== undefined && doc.value.places[id]?.deletedAt !== undefined;
 
   // What was typed and neither saved nor deleted, for whoever leaves by mistake: a tap on the
   // map or on another place closes this form.
@@ -117,7 +140,7 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
               draft.value = form;
               return go({ name: "new" });
             }
-            leftEdit.value = { id, form };
+            if (opened.current) leftEdit.value = { id, form, from: opened.current };
             go({ name: "edit", id });
           },
         },
@@ -178,8 +201,14 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
       go({ name: "place", id: p.id }, { replace: true });
       toast(tr(l("Pinned", "Épinglé")));
     } else {
+      const all = { ...fields, url: url || undefined, rating: f.rating };
+      const here = doc.value.places[id];
       // Deleted meanwhile on another device: saving it here means it is wanted.
-      updatePlace(id, { ...fields, url: url || undefined, rating: f.rating, deletedAt: undefined });
+      if (here?.deletedAt !== undefined) updatePlace(id, { ...all, deletedAt: undefined });
+      else if (here && opened.current) {
+        const changes = changesOf(opened.current, all as Partial<Place>, here);
+        if (Object.keys(changes).length > 0) updatePlace(id, changes);
+      }
       back({ name: "place", id });
     }
   };
@@ -253,6 +282,16 @@ function PlaceForm({ id, initial }: { id?: string; initial: Form }) {
           back(id ? { name: "place", id } : { name: "home" });
         }}
       />
+      {gone && (
+        <p class="notice" role="status" style={{ margin: 0 }}>
+          {tr(
+            l(
+              "This place was deleted on another device or in another tab. Saving it puts it back.",
+              "Ce lieu a été supprimé sur un autre appareil ou dans un autre onglet. L'enregistrer le remet.",
+            ),
+          )}
+        </p>
+      )}
       {isNew && (
         <p class="hint" style={{ margin: "-8px 0 0" }}>
           {f.resolving

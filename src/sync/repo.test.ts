@@ -1,15 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { GitHubError } from "./github";
-import {
-  cleanPath,
-  decodeBase64,
-  parseRepo,
-  type RepoTarget,
-  readFile,
-  repoFileUrl,
-  repoInfo,
-  writeFile,
-} from "./repo";
+import { cleanPath, isRepo, type RepoTarget, readFile, repoFileUrl } from "./repo";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -36,68 +26,23 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** A Contents API server holding one file, checking the sha on every write. */
-function fakeContents() {
-  let file: { bytes: string; sha: string } | null = null;
-  let seq = 0;
-  const calls = mockFetch((_url, init) => {
-    if (init.method === "PUT") {
-      const body = JSON.parse(String(init.body));
-      if (file && body.sha !== file.sha) return json({ message: "does not match" }, 409);
-      if (!file && body.sha) return json({ message: "Not Found" }, 404);
-      file = { bytes: body.content, sha: `s${++seq}` };
-      return json({ content: { sha: file.sha } }, 201);
-    }
-    if (!file) return json({ message: "Not Found" }, 404);
-    // GitHub wraps the base64 at 60 columns.
-    const wrapped = file.bytes.replace(/.{1,60}/g, "$&\n");
-    return json({ type: "file", sha: file.sha, encoding: "base64", content: wrapped });
-  });
-  return { calls };
-}
-
 const target: RepoTarget = { owner: "me", repo: "notes", branch: "main", path: "data/spots.json" };
 
-describe("parseRepo", () => {
-  test("reads owner/repo and github.com links", () => {
-    expect(parseRepo("maxgfr/spots")).toEqual({ owner: "maxgfr", repo: "spots" });
-    expect(parseRepo("  maxgfr/spots/ ")).toEqual({ owner: "maxgfr", repo: "spots" });
-    expect(parseRepo("maxgfr/spots.git")).toEqual({ owner: "maxgfr", repo: "spots" });
-    expect(parseRepo("https://github.com/maxgfr/spots")).toEqual({
-      owner: "maxgfr",
-      repo: "spots",
-    });
-    expect(parseRepo("https://github.com/maxgfr/spots.git")).toEqual({
-      owner: "maxgfr",
-      repo: "spots",
-    });
-    expect(parseRepo("https://github.com/maxgfr/my.repo_1/tree/main/data")).toEqual({
-      owner: "maxgfr",
-      repo: "my.repo_1",
-    });
-    expect(parseRepo("github.com/maxgfr/spots?tab=readme")).toEqual({
-      owner: "maxgfr",
-      repo: "spots",
-    });
-  });
-
-  test("refuses anything else", () => {
-    for (const bad of [
-      "",
-      "spots",
-      "maxgfr/",
-      "/spots",
-      "a/b/c",
-      "max gfr/spots",
-      "-max/spots",
-      "maxgfr/..",
-      "https://gitlab.com/maxgfr/spots",
-      "https://github.com/maxgfr",
-      "ftp://github.com/maxgfr/spots",
-    ]) {
-      expect(parseRepo(bad)).toBeNull();
-    }
-  });
+test("isRepo takes what can be a repository only", () => {
+  for (const ref of ["maxgfr/spots", "maxgfr/my.repo_1"]) {
+    const [owner = "", repo = ""] = ref.split("/");
+    expect(isRepo({ owner, repo })).toBe(true);
+  }
+  for (const [owner, repo] of [
+    ["", "spots"],
+    ["maxgfr", ""],
+    ["max gfr", "spots"],
+    ["-max", "spots"],
+    ["maxgfr", ".."],
+    ["a", "b/c"],
+  ] as const) {
+    expect(isRepo({ owner, repo })).toBe(false);
+  }
 });
 
 test("cleanPath drops stray slashes and defaults to spots.json", () => {
@@ -112,49 +57,23 @@ test("repoFileUrl links the file on its branch", () => {
   );
 });
 
-test("repoInfo reads the default branch, the push permission and the visibility", async () => {
-  mockFetch(() => json({ default_branch: "trunk", permissions: { push: false } }));
-  expect(await repoInfo("t", "me", "notes")).toEqual({
-    defaultBranch: "trunk",
-    canPush: false,
-    isPrivate: false,
-  });
-  mockFetch(() => json({ default_branch: "main", private: true, permissions: { push: true } }));
-  expect(await repoInfo("t", "me", "notes")).toEqual({
-    defaultBranch: "main",
-    canPush: true,
-    isPrivate: true,
-  });
-});
-
-describe("readFile / writeFile", () => {
-  test("round-trips UTF-8 text through base64", async () => {
-    const { calls } = fakeContents();
-    const text = '{"name":"Café ’ 🍕"}\n';
-    const sha = await writeFile("tok", target, text);
-    expect(await readFile("tok", target)).toEqual({ content: text, sha });
-
-    const put = calls[0];
-    if (!put) throw new Error("no request");
-    expect(put.init.method).toBe("PUT");
-    expect(put.url.pathname).toBe("/repos/me/notes/contents/data/spots.json");
-    const body = JSON.parse(String(put.init.body));
-    expect(body).toMatchObject({ message: "spots: sync", branch: "main" });
-    expect(body.sha).toBeUndefined();
-    expect(decodeBase64(body.content)).toBe(text);
-    expect((put.init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
-    expect(calls[1]?.url.searchParams.get("ref")).toBe("main");
-  });
-
-  test("updates with the sha and refuses a stale one", async () => {
-    fakeContents();
-    const first = await writeFile("tok", target, "one");
-    const second = await writeFile("tok", target, "two", first);
-    expect(second).not.toBe(first);
-    const stale = writeFile("tok", target, "three", first);
-    await expect(stale).rejects.toBeInstanceOf(GitHubError);
-    await expect(stale).rejects.toMatchObject({ code: "conflict" });
-    expect((await readFile("tok", target))?.content).toBe("two");
+describe("readFile", () => {
+  test("reads UTF-8 text through base64, from its branch", async () => {
+    const text = '{"name":"Café ’ 🍕","address":"12 rue des Martyrs, Paris"}\n';
+    // GitHub wraps the base64 at 60 columns.
+    const wrapped = Buffer.from(text)
+      .toString("base64")
+      .replace(/.{1,60}/g, "$&\n");
+    const calls = mockFetch(() =>
+      json({ type: "file", sha: "s1", encoding: "base64", content: wrapped }),
+    );
+    expect(await readFile("tok", target)).toEqual({ content: text, sha: "s1" });
+    const [read] = calls;
+    if (!read) throw new Error("no request");
+    expect(read.init.method ?? "GET").toBe("GET");
+    expect(read.url.pathname).toBe("/repos/me/notes/contents/data/spots.json");
+    expect(read.url.searchParams.get("ref")).toBe("main");
+    expect((read.init.headers as Record<string, string>).Authorization).toBe("Bearer tok");
   });
 
   test("a missing file reads as null", async () => {
@@ -162,18 +81,11 @@ describe("readFile / writeFile", () => {
     expect(await readFile("tok", target)).toBeNull();
   });
 
-  test("a 422 about the sha is a conflict, another 422 is not", async () => {
-    mockFetch(() => json({ message: 'Invalid request.\n\n"sha" wasn\'t supplied.' }, 422));
-    await expect(writeFile("tok", target, "x")).rejects.toMatchObject({ code: "conflict" });
-    mockFetch(() => json({ message: "Validation Failed" }, 422));
-    await expect(writeFile("tok", target, "x")).rejects.toMatchObject({ code: "server" });
-  });
-
   test("other failures keep their codes", async () => {
     mockFetch(() => json({ message: "Bad credentials" }, 401));
     await expect(readFile("tok", target)).rejects.toMatchObject({ code: "auth" });
     mockFetch(() => json({ message: "Resource not accessible" }, 403));
-    await expect(writeFile("tok", target, "x")).rejects.toMatchObject({ code: "forbidden" });
+    await expect(readFile("tok", target)).rejects.toMatchObject({ code: "forbidden" });
     mockFetch(() => {
       throw new TypeError("Failed to fetch");
     });

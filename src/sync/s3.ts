@@ -1,14 +1,11 @@
 /**
- * One JSON object in an S3 bucket of the user's choosing: AWS, or any
+ * The backup a former version kept as one JSON object of an S3 bucket: AWS, or any
  * S3-compatible service (Cloudflare R2, Scaleway, OVH, MinIO…) through its
- * endpoint. Requests go straight from the browser, signed with SigV4, so the
+ * endpoint. Nothing here writes. Requests go straight from the browser, signed with SigV4, so the
  * bucket must allow this site in its CORS configuration. Every failure is an
  * `S3Error` with a code the screen can explain.
  */
 import { type Credentials, signRequest, uriEncode } from "./sigv4";
-
-export const S3_FILE = "spots.json";
-export const S3_REGION = "us-east-1";
 
 export interface S3Target {
   /** Empty for AWS; the base URL of an S3-compatible service otherwise. */
@@ -62,25 +59,6 @@ export function cleanEndpoint(input: string | undefined): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
-/** The key without leading slashes nor empty, "." or ".." segments; the default when empty. */
-export function cleanKey(input: string | undefined): string {
-  const segments = (input ?? "")
-    .trim()
-    .split("/")
-    .filter((s) => s !== "" && s !== "." && s !== "..");
-  return segments.length ? segments.join("/") : S3_FILE;
-}
-
-/** Trims and checks every field, and fills the defaults. */
-export function cleanTarget(t: S3Target): S3Target {
-  const endpoint = cleanEndpoint(t.endpoint);
-  const region = t.region.trim() || S3_REGION;
-  const bucket = t.bucket.trim();
-  if (!/^[a-z0-9-]+$/i.test(region)) throw new S3Error("bad-config", "Not a region");
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(bucket)) throw new S3Error("bad-config", "Not a bucket");
-  return { endpoint, region, bucket, key: cleanKey(t.key), pathStyle: t.pathStyle };
-}
-
 function encodeKey(key: string): string {
   return key.split("/").map(uriEncode).join("/");
 }
@@ -127,30 +105,16 @@ const BAD_CONFIG = new Set([
   "InvalidRequest",
 ]);
 
-async function send(
-  credentials: S3Credentials,
-  target: S3Target,
-  method: "GET" | "PUT",
-  body?: Uint8Array,
-): Promise<Response> {
+async function send(credentials: S3Credentials, target: S3Target): Promise<Response> {
   const url = objectUrl(target);
   const signed = await signRequest({
-    method,
+    method: "GET",
     url,
     region: target.region,
     credentials,
-    ...(body ? { body } : {}),
   });
   try {
-    return await fetch(url, {
-      method,
-      headers: {
-        ...signed.headers,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: body as BodyInit } : {}),
-      cache: "no-store",
-    });
+    return await fetch(url, { method: "GET", headers: signed.headers, cache: "no-store" });
   } catch {
     throw new S3Error(
       "network",
@@ -174,64 +138,16 @@ async function failure(res: Response): Promise<S3Error | null> {
   return new S3Error("server", `S3 answered ${res.status}${code ? ` (${code})` : ""}`);
 }
 
-/** The object's text and ETag, or null when it does not exist yet. */
+/** The object's text and ETag, or null when it does not exist. */
 export async function getObject(
   credentials: S3Credentials,
   target: S3Target,
 ): Promise<{ content: string; etag: string } | null> {
-  const res = await send(credentials, target, "GET");
+  const res = await send(credentials, target);
   if (!res.ok) {
     const err = await failure(res);
     if (err) throw err;
     return null;
   }
   return { content: await res.text(), etag: res.headers.get("etag") ?? "" };
-}
-
-/** Writes the object as JSON and resolves to its new ETag. */
-export async function putObject(
-  credentials: S3Credentials,
-  target: S3Target,
-  content: string,
-): Promise<string> {
-  const res = await send(credentials, target, "PUT", new TextEncoder().encode(content));
-  if (!res.ok) {
-    throw (await failure(res)) ?? new S3Error("not-found", "The bucket does not exist");
-  }
-  return res.headers.get("etag") ?? "";
-}
-
-/** The CORS rules the bucket needs for this site, as the AWS console takes them. */
-export function corsConfig(origin: string): string {
-  return JSON.stringify(
-    [
-      {
-        AllowedOrigins: [origin],
-        AllowedMethods: ["GET", "PUT", "HEAD"],
-        AllowedHeaders: ["*"],
-        ExposeHeaders: ["ETag"],
-        MaxAgeSeconds: 3000,
-      },
-    ],
-    null,
-    2,
-  );
-}
-
-/** An IAM policy that can read and write this one object, and nothing else. */
-export function iamPolicy(bucket: string, key: string): string {
-  return JSON.stringify(
-    {
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Effect: "Allow",
-          Action: ["s3:GetObject", "s3:PutObject"],
-          Resource: `arn:aws:s3:::${bucket || "<bucket>"}/${cleanKey(key)}`,
-        },
-      ],
-    },
-    null,
-    2,
-  );
 }

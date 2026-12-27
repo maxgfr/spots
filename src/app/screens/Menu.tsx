@@ -7,8 +7,16 @@ import { aiLabel } from "../../ai/settings";
 import { fmt, LANGS, type Lang, l, lang, plural, setLang, tr } from "../../i18n";
 import { mapRef } from "../../map/MapView";
 import { type KeepResult, keepArea, keepOutcome, MAX_TILES } from "../../offline/keep";
-import { lists, places, resetNotebook, storageError, undoReset } from "../../store/store";
-import { link } from "../../sync/sync";
+import {
+  dropSetAside,
+  lists,
+  places,
+  resetNotebook,
+  storageError,
+  undoReset,
+} from "../../store/store";
+import { rememberErasure } from "../../sync/moved";
+import { sync } from "../../sync/switch";
 import { Icon, type IconName } from "../../ui/icons";
 import { ScreenHead, toast } from "../../ui/ui";
 import { downloadBackup } from "../backupFile";
@@ -34,9 +42,24 @@ function Item({ icon, title, sub, to }: { icon: IconName; title: string; sub: st
 /** Erasing every place, tag and list, after a confirmation that offers a backup first. */
 function Reset() {
   const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState(false);
   const count = places.value.length;
-  const erase = () => {
+  const erase = async () => {
+    setBusy(true);
+    setRefused(false);
+    try {
+      // The safety copies of the sync hold what is being erased, whether it is on or not.
+      await sync.forget();
+    } catch {
+      setRefused(true);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    rememberErasure();
     const before = resetNotebook();
+    void dropSetAside().catch(() => {});
     setAsking(false);
     toast(
       tr(l("Notebook erased", "Carnet effacé")),
@@ -63,12 +86,12 @@ function Reset() {
               )}
             </strong>
           </p>
-          {link.value && (
+          {sync.isSetUp() && (
             <p class="small" style={{ margin: 0 }}>
               {tr(
                 l(
-                  "Your notebook is synced: it is erased from GitHub and your other devices too. Its history on GitHub keeps the old versions.",
-                  "Ton carnet est synchronisé : il est aussi effacé de GitHub et de tes autres appareils. Son historique sur GitHub garde les anciennes versions.",
+                  "This device stops syncing, and only its own copy is erased. The one on your storage stays, and so do your other devices: get your setup code first if you want to connect it again.",
+                  "Cet appareil arrête de se synchroniser, et seule sa copie est effacée. Celle de ton stockage reste, comme tes autres appareils : récupère d'abord ton code de configuration si tu veux le reconnecter.",
                 ),
               )}
             </p>
@@ -77,8 +100,18 @@ function Reset() {
             <Icon name="download" size={17} />
             {tr(l("Download a backup first", "Télécharger une sauvegarde d'abord"))}
           </button>
+          {refused && (
+            <p class="error" style={{ margin: 0 }}>
+              {tr(
+                l(
+                  "Nothing was erased: the browser kept the settings and copies of the sync. Close the other tabs of spots, then try again.",
+                  "Rien n'a été effacé : le navigateur a gardé les réglages et les copies de la sync. Ferme les autres onglets de spots, puis réessaie.",
+                ),
+              )}
+            </p>
+          )}
           <div class="row">
-            <button type="button" class="btn danger" onClick={erase}>
+            <button type="button" class="btn danger" disabled={busy} onClick={() => void erase()}>
               {tr(l("Erase everything", "Tout effacer"))}
             </button>
             <button type="button" class="btn" onClick={() => setAsking(false)}>
@@ -172,8 +205,8 @@ export function Menu() {
       )}
       <ul class="menu-list">
         <Item
-          icon="github"
-          title={tr(l("GitHub sync", "Sync GitHub"))}
+          icon="cloud"
+          title={tr(l("Your own storage", "Ton propre stockage"))}
           sub={syncLabel()}
           to={{ name: "sync" }}
         />
@@ -181,10 +214,7 @@ export function Menu() {
           icon="upload"
           title={tr(l("Import & export", "Import et export"))}
           sub={tr(
-            l(
-              "Google Maps, Mapstr, JSON backup, GitHub, S3",
-              "Google Maps, Mapstr, sauvegarde JSON, GitHub, S3",
-            ),
+            l("Google Maps, Mapstr, JSON backup, GPX", "Google Maps, Mapstr, sauvegarde JSON, GPX"),
           )}
           to={{ name: "import" }}
         />
@@ -271,8 +301,8 @@ export function Menu() {
         <p class="muted" style={{ margin: 0 }}>
           {tr(
             l(
-              `Your ${places.value.length} places live in this browser. The map loads its tiles from OpenFreeMap; searches go to Photon (komoot) and Nominatim (OpenStreetMap). Only if you turn them on: your notebook goes to your own GitHub gist, repository or S3 bucket, and what you send to the AI goes to the provider you chose.`,
-              `Tes ${places.value.length} lieux vivent dans ce navigateur. La carte charge ses tuiles depuis OpenFreeMap ; les recherches vont à Photon (komoot) et Nominatim (OpenStreetMap). Seulement si tu les actives : ton carnet va dans ton propre gist GitHub, dépôt ou bucket S3, et ce que tu envoies à l'IA va au fournisseur choisi.`,
+              `Your ${places.value.length} places live in this browser. The map loads its tiles from OpenFreeMap; searches go to Photon (komoot) and Nominatim (OpenStreetMap). Only if you turn them on: your notebook goes to a storage of your own, encrypted first, and what you send to the AI goes to the provider you chose.`,
+              `Tes ${places.value.length} lieux vivent dans ce navigateur. La carte charge ses tuiles depuis OpenFreeMap ; les recherches vont à Photon (komoot) et Nominatim (OpenStreetMap). Seulement si tu les actives : ton carnet va sur un stockage à toi, chiffré d'abord, et ce que tu envoies à l'IA va au fournisseur choisi.`,
             ),
           )}
         </p>

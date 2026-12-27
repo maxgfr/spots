@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { l, tr } from "../i18n";
 import { MapView, mapCenter, sheetInset, showPoint } from "../map/MapView";
 import { storageError, tags } from "../store/store";
-import { syncPaused } from "../sync/sync";
+import { syncStatus } from "../sync/switch";
 import { INKS } from "../ui/colors";
 import { Icon, TagGlyph } from "../ui/icons";
 import { inkStyle, Toasts, toast } from "../ui/ui";
@@ -241,21 +241,21 @@ export function App() {
   const floatBottom = wide ? 40 : sheetInset.value.bottom + 14;
   const hideFloat = !wide && sheetInset.value.bottom > window.innerHeight * 0.6;
 
-  // The sync stopped by itself: said wherever the person is, not only on its own screen.
-  const paused = syncPaused.value;
+  // Many places would go: said wherever the person is, not only on the screen that asks.
+  const asks = syncStatus.value?.state === "question";
   useEffect(() => {
-    if (!paused || route.peek().name === "sync") return;
+    if (!asks || route.peek().name === "sync") return;
     toast(
       tr(
         l(
-          "Sync is paused: your places are in a public place on GitHub",
-          "Sync en pause : tes lieux sont à un endroit public sur GitHub",
+          "Sync is waiting for you: it would delete many items",
+          "La sync t'attend : elle supprimerait beaucoup d'éléments",
         ),
       ),
       { label: tr(l("See", "Voir")), run: () => go({ name: "sync" }) },
       15_000,
     );
-  }, [paused]);
+  }, [asks]);
 
   return (
     <div class="app" data-sheet={wide ? "side" : currentSnap.value}>

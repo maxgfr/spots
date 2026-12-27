@@ -2,10 +2,11 @@
  * Lists: a city, a trip, a theme. Each can be shown alone on the map and sent
  * as a link that carries the list itself (nothing goes through a server).
  */
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { fmt, l, plural, tr } from "../../i18n";
 import { fitPlaces } from "../../map/MapView";
 import { buildSharePayload, encodeShare, fitsInLink, MAX_SHARE_PLACES } from "../../share/share";
+import type { List } from "../../store/model";
 import {
   addList,
   deleteList,
@@ -102,8 +103,10 @@ export function shareUrl(data: string): string {
 }
 
 export function ListDetail({ id }: { id: string }) {
-  const list = listById.value.get(id);
+  const here = listById.value.get(id);
   const [editing, setEditing] = useState(false);
+  /** The list as its form opened it: only what differs is saved. */
+  const opened = useRef<List | null>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [sharing, setSharing] = useState(false);
@@ -114,6 +117,12 @@ export function ListDetail({ id }: { id: string }) {
     requestSnap("half");
   }, [id]);
 
+  // Deleted on another device while something is typed for it: that stays, and saving puts it back.
+  const typed =
+    editing && opened.current !== null
+      ? name.trim() !== opened.current.name || desc.trim() !== opened.current.description
+      : false;
+  const list = here ?? (typed ? opened.current : null);
   if (!list) {
     return (
       <div class="stack">
@@ -174,6 +183,7 @@ export function ListDetail({ id }: { id: string }) {
             // Taken now: the notebook may have loaded, or synced, since this screen opened.
             setName(list.name);
             setDesc(list.description);
+            opened.current = list;
             setEditing(!editing);
           }}
         />
@@ -183,7 +193,18 @@ export function ListDetail({ id }: { id: string }) {
           class="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim()) updateList(id, { name: name.trim(), description: desc.trim() });
+            const was = opened.current ?? list;
+            const next = { name: name.trim(), description: desc.trim() };
+            if (next.name) {
+              if (!here) restoreList({ ...was, ...next });
+              else if (typed)
+                updateList(id, {
+                  ...(next.name === was.name ? {} : { name: next.name }),
+                  ...(next.description === was.description
+                    ? {}
+                    : { description: next.description }),
+                });
+            }
             setEditing(false);
           }}
         >

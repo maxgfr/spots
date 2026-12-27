@@ -35,8 +35,8 @@ const CAMERA_ERRORS: Record<CameraProblem, Text> = {
 };
 
 const NOT_A_LINK = l(
-  "This is not a spots pairing link. On the other device, open GitHub sync, press “Link a phone” and copy its link.",
-  "Ce n'est pas un lien d'appairage spots. Sur l'autre appareil, ouvre la sync GitHub, appuie sur « Connecter un téléphone » et copie son lien.",
+  "This is not a spots pairing link. On the other device, open “Your own storage”, press “Link a phone” and copy its link.",
+  "Ce n'est pas un lien d'appairage spots. Sur l'autre appareil, ouvre « Ton propre stockage », appuie sur « Connecter un téléphone » et copie son lien.",
 );
 
 class CameraError extends Error {
@@ -193,8 +193,8 @@ function Scanner({
         {wrong
           ? tr(
               l(
-                "This QR code is not a spots pairing code. Point the camera at the one shown in GitHub sync on the other device.",
-                "Ce QR code n'est pas un code d'appairage spots. Vise celui affiché dans la sync GitHub de l'autre appareil.",
+                "This QR code is not a spots pairing code. Point the camera at the one shown on the other device, under “Your own storage”.",
+                "Ce QR code n'est pas un code d'appairage spots. Vise celui affiché sur l'autre appareil, dans « Ton propre stockage ».",
               ),
             )
           : scanning
@@ -249,8 +249,8 @@ export function LinkFromDevice() {
       <p class="small muted" style={{ margin: 0 }}>
         {tr(
           l(
-            "Already syncing on another device? There, open GitHub sync and press “Link a phone”, then scan its QR code from here.",
-            "Déjà synchronisé sur un autre appareil ? Là-bas, ouvre la sync GitHub et appuie sur « Connecter un téléphone », puis scanne son QR code d'ici.",
+            "Already syncing on another device? There, open “Your own storage” and press “Link a phone”, then scan its QR code from here.",
+            "Déjà synchronisé sur un autre appareil ? Là-bas, ouvre « Ton propre stockage » et appuie sur « Connecter un téléphone », puis scanne son QR code d'ici.",
           ),
         )}
       </p>

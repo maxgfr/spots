@@ -27,8 +27,7 @@ import {
 } from "../importJob";
 import { requestSnap } from "../Sheet";
 import { go, route } from "../state";
-import { RepoBackup } from "./RepoBackup";
-import { S3Backup } from "./S3Backup";
+import { FormerCopies } from "./FormerCopies";
 
 /** The names of the tags an import would create: those no alive tag already has. */
 function newTagNames(batches: Batch[]): string[] {
@@ -278,8 +277,11 @@ export function Import() {
           <Icon name="download" size={17} />
           {tr(l("Download a backup", "Télécharger une sauvegarde"))}
         </button>
-        <RepoBackup />
-        <S3Backup />
+        <button type="button" class="btn" onClick={() => go({ name: "sync" })}>
+          <Icon name="cloud" size={17} />
+          {tr(l("Keep it on your own storage", "Le garder sur ton propre stockage"))}
+        </button>
+        <FormerCopies />
       </div>
 
       <div class="section stack" style={{ gap: "10px" }}>

@@ -1,8 +1,8 @@
 /**
  * Erasing the whole notebook. Records are not dropped but marked deleted, like any
- * deletion: a sync, or another open tab, would otherwise bring them straight back. Only the id
+ * deletion: another open tab would otherwise bring them straight back. Only the id
  * and the dates of each are kept, nothing of what it held.
- * The erase reaches GitHub and the other devices at their next sync.
+ * The erase is this device's alone: it leaves the sync first (see the menu).
  */
 import { merge } from "./merge";
 import { type Doc, type Entry, stampAfter, tombstone } from "./model";

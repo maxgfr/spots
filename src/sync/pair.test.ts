@@ -6,6 +6,7 @@ import {
   CODE_ALPHABET,
   CODE_LENGTH,
   createPairing,
+  type FormerAccess,
   formatCode,
   isCode,
   normalizeCode,
@@ -48,6 +49,20 @@ function seal(plain: unknown, code: string, version = PAIR_VERSION, aad?: Uint8A
   return toBase64Url(new Uint8Array([...head, ...salt, ...sealed]));
 }
 
+/** What a version before this one makes: the access to the former sync, around any JSON. */
+function formerPairing(access: FormerAccess, now: number) {
+  const code = newCode();
+  const { backup } = access;
+  const { token, ...file } = backup ?? { token: access.token };
+  const plain = {
+    ...access,
+    exp: now + PAIR_TTL_MS,
+    // Its token was left out when it was the sync's own.
+    ...(backup ? { backup: token === access.token ? file : backup } : {}),
+  };
+  return { code, payload: seal(plain, code) };
+}
+
 async function failure(p: Promise<unknown>): Promise<string> {
   try {
     await p;
@@ -81,21 +96,20 @@ describe("pairing codes", () => {
 });
 
 describe("pairing", () => {
-  test("round trip: the phone gets the token back with the code", async () => {
-    const { url, code, payload } = await createPairing({ token: "github_pat_secret" }, NOW, BASE);
+  test("round trip: the phone gets the setup code back with the code", async () => {
+    const setup = "localkeep:the-storage-its-credentials-and-the-key";
+    const { url, code, payload } = await createPairing(setup, NOW, BASE);
     expect(url).toBe(`${BASE}#pair=${payload}`);
-    expect(url).not.toContain("github_pat_secret");
-    expect(await openPairing(payload, code, NOW + 1000)).toEqual({ token: "github_pat_secret" });
+    expect(url).not.toContain(setup);
+    expect(await openPairing(payload, code, NOW + 1000)).toEqual({ setup });
     // Typed in lowercase with the dash, or with spaces.
-    expect(await openPairing(payload, formatCode(code).toLowerCase(), NOW)).toEqual({
-      token: "github_pat_secret",
-    });
+    expect(await openPairing(payload, formatCode(code).toLowerCase(), NOW)).toEqual({ setup });
     expect(await openPairing(payload, `${code.slice(0, 4)} ${code.slice(4)}`, NOW)).toEqual({
-      token: "github_pat_secret",
+      setup,
     });
   });
 
-  test("round trip with a repository: the phone gets the same file", async () => {
+  test("a device not updated yet hands its repository over", async () => {
     const target: PairTarget = {
       kind: "repo",
       owner: "maxgfr",
@@ -103,12 +117,7 @@ describe("pairing", () => {
       branch: "main",
       path: "data/spots.json",
     };
-    const { url, code, payload } = await createPairing(
-      { token: "github_pat_secret", target },
-      NOW,
-      BASE,
-    );
-    expect(url).not.toContain("spots-data");
+    const { code, payload } = formerPairing({ token: "github_pat_secret", target }, NOW);
     expect(await openPairing(payload, code, NOW)).toEqual({ token: "github_pat_secret", target });
   });
 
@@ -162,27 +171,21 @@ describe("pairing", () => {
       branch: "trunk",
       path: "backups/spots.json",
     };
-    const { url, code, payload } = await createPairing(
-      { token: "github_pat_sync", target, backup },
-      NOW,
-      BASE,
-    );
-    expect(url).not.toContain("github_pat_backup");
-    expect(url).not.toContain("notes");
+    const { code, payload } = formerPairing({ token: "github_pat_sync", target, backup }, NOW);
     expect(await openPairing(payload, code, NOW)).toEqual({
       token: "github_pat_sync",
       target,
       backup,
     });
     // Beside a gist sync too.
-    const gist = await createPairing({ token: "github_pat_sync", backup }, NOW, BASE);
+    const gist = formerPairing({ token: "github_pat_sync", backup }, NOW);
     expect(await openPairing(gist.payload, gist.code, NOW)).toEqual({
       token: "github_pat_sync",
       backup,
     });
   });
 
-  test("a backup with the sync's own token does not carry it twice", async () => {
+  test("a backup without a token of its own has the sync's", async () => {
     const backup: PairBackup = {
       token: "github_pat_same",
       owner: "me",
@@ -190,13 +193,7 @@ describe("pairing", () => {
       branch: "main",
       path: "spots.json",
     };
-    const one = await createPairing({ token: "github_pat_same", backup }, NOW, BASE);
-    const two = await createPairing(
-      { token: "github_pat_same", backup: { ...backup, token: "github_pat_other" } },
-      NOW,
-      BASE,
-    );
-    expect(one.payload.length).toBeLessThan(two.payload.length);
+    const one = formerPairing({ token: "github_pat_same", backup }, NOW);
     expect(await openPairing(one.payload, one.code, NOW)).toEqual({
       token: "github_pat_same",
       backup,
@@ -243,19 +240,19 @@ describe("pairing", () => {
   });
 
   test("a base with a fragment already loses it", async () => {
-    const { url, payload } = await createPairing({ token: "t" }, NOW, `${BASE}#/sync`);
+    const { url, payload } = await createPairing("t", NOW, `${BASE}#/sync`);
     expect(url).toBe(`${BASE}#pair=${payload}`);
   });
 
   test("each pairing has its own code and payload", async () => {
-    const a = await createPairing({ token: "t" }, NOW, BASE);
-    const b = await createPairing({ token: "t" }, NOW, BASE);
+    const a = await createPairing("t", NOW, BASE);
+    const b = await createPairing("t", NOW, BASE);
     expect(a.payload).not.toBe(b.payload);
     expect(a.code).not.toBe(b.code);
   });
 
   test("a wrong code is refused", async () => {
-    const { code, payload } = await createPairing({ token: "t" }, NOW, BASE);
+    const { code, payload } = await createPairing("t", NOW, BASE);
     const other = code[0] === "A" ? `B${code.slice(1)}` : `A${code.slice(1)}`;
     expect(await failure(openPairing(payload, other, NOW))).toBe("bad-code");
     expect(await failure(openPairing(payload, "ABC", NOW))).toBe("bad-code");
@@ -263,13 +260,13 @@ describe("pairing", () => {
   });
 
   test("the QR stops working after ten minutes", async () => {
-    const { code, payload } = await createPairing({ token: "t" }, NOW, BASE);
-    expect(await openPairing(payload, code, NOW + PAIR_TTL_MS)).toEqual({ token: "t" });
+    const { code, payload } = await createPairing("t", NOW, BASE);
+    expect(await openPairing(payload, code, NOW + PAIR_TTL_MS)).toEqual({ setup: "t" });
     expect(await failure(openPairing(payload, code, NOW + PAIR_TTL_MS + 1))).toBe("expired");
   });
 
   test("an altered payload is refused", async () => {
-    const { code, payload } = await createPairing({ token: "t" }, NOW, BASE);
+    const { code, payload } = await createPairing("t", NOW, BASE);
     const bytes = fromBase64Url(payload) as Uint8Array;
     const flip = (i: number) => {
       const b = bytes.slice();
@@ -333,7 +330,7 @@ describe("pairing format", () => {
   });
 
   test("the plaintext is XChaCha20-Poly1305 under pqbox's header", async () => {
-    const { payload } = await createPairing({ token: "github_pat_secret" }, NOW, BASE);
+    const { payload } = await createPairing("github_pat_secret", NOW, BASE);
     const bytes = fromBase64Url(payload) as Uint8Array;
     expect(bytes[0]).toBe(PAIR_VERSION);
     // "PQB", a format version, type 0x31 (AEAD), cipher 0x01 (XChaCha20-Poly1305).
@@ -345,7 +342,7 @@ describe("pairing format", () => {
 
 describe("pairing links", () => {
   test("the payload is read from a link to this app", async () => {
-    const { url, payload } = await createPairing({ token: "t" }, NOW, BASE);
+    const { url, payload } = await createPairing("t", NOW, BASE);
     expect(readPairLink(url, BASE)).toBe(payload);
     expect(readPairLink(`  ${url}\n`, BASE)).toBe(payload);
     expect(readPairLink(`${BASE}index.html#pair=${payload}`, BASE)).toBe(payload);

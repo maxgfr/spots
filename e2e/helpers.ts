@@ -1,4 +1,5 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Doc } from "../src/store/model";
 
 /** Photon and Nominatim are answered locally so the tests do not depend on them. */
 export async function fakeGeocoder(page: Page): Promise<void> {
@@ -66,102 +67,34 @@ export async function pinBySearch(page: Page, query: string, name: RegExp): Prom
   await page.getByRole("button", { name: "Pin it" }).click();
 }
 
-/**
- * A gist server (secret or public gists) and repositories (`owner/name`, private or not, branch main) in memory,
- * shared by every page that uses it, like GitHub's own. The Contents API checks every sha.
- */
-export function fakeGitHub(repos: Record<string, { private: boolean }> = {}) {
-  const gists = new Map<string, { description: string; content: string; public?: boolean }>();
-  /** Repository files by `owner/name/path`. */
-  const files = new Map<string, { content: string; sha: string }>();
-  const commits: { file: string; message: string; sha?: string }[] = [];
-  let seq = 0;
-  const attach = async (target: Page | BrowserContext) => {
-    await target.route("https://api.github.com/**", async (route) => {
-      const req = route.request();
-      if (req.headers().authorization !== "Bearer good-token") {
-        return route.fulfill({ status: 401, json: { message: "Bad credentials" } });
-      }
-      const url = new URL(req.url());
-      const path = decodeURIComponent(url.pathname);
-      const method = req.method();
-      const view = (id: string) => {
-        const g = gists.get(id);
-        return (
-          g && {
-            id,
-            description: g.description,
-            public: g.public === true,
-            files: { "spots.json": { content: g.content } },
-          }
-        );
-      };
-      if (path === "/user") return route.fulfill({ json: { login: "tester" } });
-      const inRepo = path.match(/^\/repos\/([^/]+\/[^/]+)(?:\/contents\/(.+))?$/);
-      if (inRepo) {
-        const [, name = "", filePath] = inRepo;
-        const repo = repos[name];
-        if (!repo) return route.fulfill({ status: 404, json: { message: "Not Found" } });
-        if (!filePath) {
-          return route.fulfill({
-            json: { default_branch: "main", private: repo.private, permissions: { push: true } },
-          });
-        }
-        const key = `${name}/${filePath}`;
-        const file = files.get(key);
-        if (method === "PUT") {
-          const body = req.postDataJSON();
-          commits.push({ file: key, message: body.message, sha: body.sha });
-          if (body.branch !== "main") return route.fulfill({ status: 404, json: {} });
-          if (file ? body.sha !== file.sha : body.sha) {
-            return route.fulfill({ status: 409, json: { message: "does not match" } });
-          }
-          const sha = `sha${++seq}`;
-          files.set(key, { content: Buffer.from(body.content, "base64").toString("utf8"), sha });
-          return route.fulfill({ status: file ? 200 : 201, json: { content: { sha } } });
-        }
-        if (!file) return route.fulfill({ status: 404, json: { message: "Not Found" } });
-        const content = Buffer.from(file.content, "utf8").toString("base64");
-        return route.fulfill({
-          json: { type: "file", sha: file.sha, encoding: "base64", content },
-        });
-      }
-      if (path === "/gists" && method === "GET") {
-        return route.fulfill({ json: [...gists.keys()].map(view) });
-      }
-      if (path === "/gists" && method === "POST") {
-        const body = req.postDataJSON();
-        const id = `g${++seq}`;
-        gists.set(id, {
-          description: body.description,
-          content: body.files["spots.json"].content,
-          public: body.public,
-        });
-        return route.fulfill({ status: 201, json: view(id) });
-      }
-      const id = path.split("/")[2] ?? "";
-      const g = gists.get(id);
-      if (!g) return route.fulfill({ status: 404, json: { message: "Not Found" } });
-      if (method === "PATCH") g.content = req.postDataJSON().files["spots.json"].content;
-      return route.fulfill({ json: view(id) });
-    });
-  };
-  return { gists, files, commits, attach };
+/** The notebook as the app stored it. */
+export function stored(page: Page): Promise<Doc> {
+  return page.evaluate(
+    () =>
+      new Promise<Doc>((resolve, reject) => {
+        const open = indexedDB.open("spots", 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const get = open.result.transaction("notebook").objectStore("notebook").get("doc");
+          get.onsuccess = () => {
+            open.result.close();
+            resolve(JSON.parse(get.result ?? "null"));
+          };
+          get.onerror = () => reject(get.error);
+        };
+      }),
+  );
 }
 
-/** Connects the Sync screen to the account's secret gist with a token. */
-export async function connect(page: Page, token: string) {
-  await page.goto("./#/sync");
-  await page.getByRole("button", { name: "Secret gist" }).click();
-  await page.getByLabel("Token").fill(token);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-}
-
-/** Connects the Sync screen to a repository (the default choice) with a token. */
-export async function connectRepo(page: Page, token: string, repo: string) {
-  await page.goto("./#/sync");
-  await page.getByRole("button", { name: "Private repository" }).click();
-  await page.getByLabel("Repository").fill(repo);
-  await page.getByLabel("Token").fill(token);
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+/** Another device: a browser of its own, in English, with the (fake) search. */
+export async function newDevice(
+  browser: Browser,
+  prepare: (context: BrowserContext) => Promise<unknown>,
+): Promise<Page> {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  await prepare(context);
+  const page = await context.newPage();
+  await fakeGeocoder(page);
+  await english(page);
+  return page;
 }

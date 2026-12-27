@@ -23,11 +23,10 @@ No account, no server, no API key.
   OsmAnd, Google My Maps or a GPS can open (_Menu → Import & export_, or the page of the list).
 - **Works offline.** The app is cached after the first visit, the map keeps the areas you have
   seen, and _Keep this area offline_ stores a whole neighbourhood down to street level.
-- **Sync through your own GitHub.** Optional: your notebook is kept in one file of a private
-  repository of yours, with a fine-grained token that can only write that repository's contents
-  (a secret gist works too, but anyone with its link can read it). Every device merges record by
-  record (the newer edit wins, deletions included), and the history on GitHub keeps every
-  version. A phone joins by scanning a QR code.
+- **Your own storage.** Optional: your notebook can also be kept on a storage of yours, encrypted
+  on the device first, and shared between your devices: GitHub, GitLab, Codeberg, S3, WebDAV, or a
+  folder of yours, synced by Google Drive or iCloud for example. A phone joins by scanning a QR
+  code.
 - **AI, with your own provider.** Optional, through
   [llm-connect](https://github.com/maxgfr/llm-models/tree/main/packages/llm-connect) and
   [llm-models](https://github.com/maxgfr/llm-models): paste a friend's message or an article (or
@@ -45,43 +44,49 @@ Your notebook lives in this browser, in IndexedDB. The page talks to:
 | `tiles.openfreemap.org`       | Map tiles, fonts and sprites ([OpenFreeMap](https://openfreemap.org), OpenStreetMap data) | Always, as you move the map |
 | `photon.komoot.io`            | Search and reverse lookup ([Photon](https://photon.komoot.io))                            | When you search or pin      |
 | `nominatim.openstreetmap.org` | Reverse lookup when Photon finds nothing                                                  | When you press the map      |
-| `api.github.com`              | Your private repository (or secret gist)                                                  | Only if you connect GitHub  |
+| Your own storage              | Your notebook, encrypted                                                                  | Only if you set it up       |
+| `api.github.com`, your bucket | Reading what a former version kept there                                                  | Only if you had set it up   |
 | Your AI provider              | What you ask the AI to read                                                               | Only if you set up the AI   |
 
 A strict Content-Security-Policy keeps every script, style and font to the site itself; there is
-no analytics and no tracking. The GitHub tokens, the S3 secret key and the AI key stay in this
-browser, encrypted at rest with XChaCha20-Poly1305 via [pqbox](https://github.com/maxgfr/pqbox)
-(llm-connect's `secureStorage`) under a random key kept in IndexedDB. That keeps them out of clear
-text in storage; it does not hide them from script running on this origin, so the CSP is
-what guards them against injected code.
+no analytics and no tracking. The AI key and the access to your storage stay in this browser,
+encrypted at rest under a random key kept in IndexedDB (by llm-connect's `secureStorage` and by
+localkeep). That keeps them out of clear text in storage; it does not hide them from script running
+on this origin, so the CSP is what guards them against injected code.
 
-## Sync with GitHub
+## Your own storage
 
-In a private repository (recommended):
+Off unless you set it up, in _Menu → Your own storage_, where each storage has its own steps.
+[localkeep](https://github.com/maxgfr/localkeep) encrypts the notebook on the device, then keeps it
+on the storage you chose: a private repository on GitHub, GitLab or Codeberg, an S3 bucket, a WebDAV
+folder, or a folder of the device, synced by Google Drive or iCloud for example.
 
-1. [Create a private repository](https://github.com/new?name=spots-data&visibility=private).
-2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new); under
-   _Repository access_, pick only that repository, and set **Contents** to _Read and write_.
-   Nothing else.
-3. In spots, open _Menu → GitHub sync_, keep _Private repository_, and paste the repository and
-   the token.
+Each place, tag and list is merged on its own. The same place edited on two devices has the edits of
+both; when they changed the same thing, such as its note, the last version shows and the other is
+set aside whole, for you to put back. A deletion passes on to the other devices, unless the place was
+edited meanwhile.
 
-The notebook is `spots.json` on the default branch, and every sync that changes it is a commit.
-spots refuses a public repository, and never overwrites a `spots.json` that is not a notebook.
-If the repository (or the gist) becomes public later, the sync stops, says so, and sends nothing
-more until you make it private or agree to go on.
-
-In a secret gist: choose _Secret gist_ instead, with a token whose _Account permissions_ set
-**Gists** to _Read and write_. spots looks for a gist holding `spots.json` and creates a secret
-one if there is none. A secret gist is not listed, but anyone who has its link can read it.
-
-Either way, a second device joins by scanning the QR code under _Link a phone_, or by connecting
-the same repository or account. The QR link carries the token in its fragment (never sent to a
+A second device joins with the setup code of the panel or, except for a folder, by scanning the QR
+code under _Link a phone_. The QR link carries that setup code in its fragment (never sent to a
 server), encrypted with XChaCha20-Poly1305 under a key derived with Argon2id from the one-time
 8-character code shown beside it, all through [pqbox](https://github.com/maxgfr/pqbox); it stops
 opening in the app after ten minutes. Someone who gets the link without the code would have to
 try up to 31⁸ (about 8.5 × 10¹¹) codes, each costing an Argon2id run with 64 MiB of memory; the
 ten-minute limit is checked by the app, so it does not slow such an offline attempt.
+
+The setup code opens the storage and what is kept there: treat it as a password. Keep it somewhere
+safe too, since nobody can recover the key it holds.
+
+### Coming from the former GitHub sync
+
+spots used to sync through a readable `spots.json`, in a private repository or a secret gist. A device
+that still has that sync reads the file one last time, joins it with its own notebook, then forgets
+the token; if the file cannot be read, it keeps everything and tries again at the next start. spots
+never writes to that file again, nor deletes it: a device not updated yet can still use it, and it is
+yours to delete. Devices sync again once they share a storage as described above.
+
+A backup kept by hand in an S3 bucket or a repository also stays where it is. _Your own storage_ and
+_Import & export_ offer to bring it back, until you do or have it forgotten.
 
 ## Import from Google Maps
 
@@ -104,18 +109,22 @@ WebAssembly loads only when a feature needs it, and the CSP allows `'wasm-unsafe
   XChaCha20-Poly1305, the additional data `ctx("spots/v2/pairing", salt)`. The code and the salt
   come from pqbox's random generator. Any other version is refused. It runs in a Web Worker
   (`pair-worker.js`), off the page's thread.
-- **Stored secrets** (GitHub tokens, S3 secret key, AI key): llm-connect's `secureStorage`,
+- **Your own storage**: localkeep compresses the notebook, then seals it with XChaCha20-Poly1305
+  under a key made on the device ([its security
+model](https://github.com/maxgfr/localkeep#security-model)).
+- **Stored secrets** (the AI key, and the tokens and S3 key of a former version until they are
+  forgotten): llm-connect's `secureStorage`,
   XChaCha20-Poly1305 via pqbox under a random key in IndexedDB (labels and format in
   [llm-connect's README](https://github.com/maxgfr/llm-models/tree/main/packages/llm-connect#cryptography)).
 - Labels (`<app>/v<N>/<purpose>`) and the `ctx` encoding live in `src/crypto/pqbox.ts`.
 
 What stays outside pqbox's conventions:
 
-- **AWS Signature V4** (S3 backup): SHA-256 and HMAC-SHA-256 as the protocol requires, computed by
+- **AWS Signature V4** (reading the S3 backup of a former version): SHA-256 and HMAC-SHA-256 as the protocol requires, computed by
   pqbox but without a spots label, because AWS fixes their inputs. The secret key never leaves the
   browser, only the signature.
-- **TLS** to GitHub, S3, the map, the geocoders and the AI provider: the browser's.
-- **GitHub and provider authentication**: tokens and API keys sent as those APIs require.
+- **TLS** to your storage, the map, the geocoders and the AI provider: the browser's.
+- **Storage and provider authentication**: tokens and API keys sent as those APIs require.
 - Not cryptographic: record ids from `crypto.randomUUID()`, the build's SHA-256 of its files for
   the service worker's cache version, and shared list links, which are compressed, not encrypted:
   whoever has a link can read the list.
@@ -136,17 +145,17 @@ copies the MapLibre worker and the fonts, and writes a service worker that preca
 keeps map tiles. The AI code (the AI SDK, zod, the provider SDKs) is only loaded when the AI is
 used.
 
-| Path           |                                                                                         |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `src/store/`   | The notebook (`model.ts`), its persistence (`store.ts`) and the sync merge (`merge.ts`) |
-| `src/map/`     | MapLibre view and the recoloured OpenFreeMap Positron style                             |
-| `src/app/`     | Shell, search, sheet and screens                                                        |
-| `src/geo/`     | Photon / Nominatim geocoding, maps link parsing                                         |
-| `src/share/`   | Lists as compressed links                                                               |
-| `src/import/`  | Google Takeout, CSV, JSON backups                                                       |
-| `src/sync/`    | GitHub repository and Gist clients, sync loop, QR pairing, backups                      |
-| `src/ai/`      | llm-connect settings, extraction and questions                                          |
-| `src/offline/` | Keeping an area's tiles                                                                 |
+| Path           |                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `src/store/`   | The notebook (`model.ts`), its persistence (`store.ts`) and its merge (`merge.ts`) |
+| `src/map/`     | MapLibre view and the recoloured OpenFreeMap Positron style                        |
+| `src/app/`     | Shell, search, sheet and screens                                                   |
+| `src/geo/`     | Photon / Nominatim geocoding, maps link parsing                                    |
+| `src/share/`   | Lists as compressed links                                                          |
+| `src/import/`  | Google Takeout, CSV, JSON backups                                                  |
+| `src/sync/`    | Your own storage (localkeep), QR pairing, reading the sync and backups of before   |
+| `src/ai/`      | llm-connect settings, extraction and questions                                     |
+| `src/offline/` | Keeping an area's tiles                                                            |
 
 ## Credits
 

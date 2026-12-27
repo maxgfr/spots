@@ -6,7 +6,7 @@
  *
  * Scripts, styles, fonts and images come from the site only (WebAssembly may be
  * compiled, for pqbox's cryptography, but not JavaScript eval). The network is
- * open to https because the map tiles, the geocoder, GitHub and the AI
+ * open to https because the map tiles, the geocoder, the storage and the AI
  * provider the user picks (any https endpoint, or a local server) are reached
  * from the page. The build fails if index.html has an inline script or a
  * reference to another origin, the canonical address and the structured data

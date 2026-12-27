@@ -1374,6 +1374,34 @@ select.input {
   color: var(--ink);
 }
 
+/* localkeep's panel, in the colours of the app. */
+.storage {
+  --lk-accent: var(--shell);
+  --lk-on-accent: var(--on-shell);
+  --lk-bg: var(--paper);
+  --lk-fg: var(--ink);
+  --lk-muted: var(--ink-2);
+  --lk-line: var(--rule-strong);
+  --lk-danger: var(--danger);
+  --lk-radius: 12px;
+  --lk-font: var(--body);
+}
+
+.storage:empty {
+  display: none;
+}
+
+localkeep-panel {
+  display: block;
+}
+
+:root[data-theme="dark"] .storage {
+  /* The cobalt of the shell cannot be read as text on dark paper. */
+  --lk-accent: #a9bcff;
+  --lk-on-accent: #0c1433;
+  --lk-danger: #ff8a80;
+}
+
 /* Linking a phone: the QR code stays dark on white in both themes, quiet zone included. */
 .pair-box {
   align-items: center;
@@ -1561,18 +1589,4 @@ select.input {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* A backup destination not set up yet: folded under its name. */
-.disclose > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.disclose[open] > summary {
-  margin-bottom: 4px;
 }

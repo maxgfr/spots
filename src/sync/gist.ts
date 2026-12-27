@@ -1,25 +1,13 @@
 /**
- * The notebook kept in a secret GitHub Gist, through the REST API with the
- * user's own fine-grained token (account permission "Gists: read and write",
- * nothing else). One file, spots.json, in a gist found by its description, so
- * a second device finds the same gist.
+ * The notebook a former version kept in a secret GitHub Gist, read through the REST API with the
+ * person's own token. One file, spots.json, in a gist found by its description. Nothing here writes.
  */
-import { call, GitHubError, type GitHubErrorCode, whoami } from "./github";
+import { call, GitHubError } from "./github";
 
 export const GIST_FILE = "spots.json";
 export const GIST_DESCRIPTION = "spots — my places (https://spots.maxgfr.fr/)";
 /** The one written before spots had its own domain: those gists are still the user's. */
 export const FORMER_GIST_DESCRIPTION = "spots — my places (https://maxgfr.github.io/spots/)";
-
-/** The page that creates a token with the right permission. */
-export const TOKEN_URL =
-  "https://github.com/settings/personal-access-tokens/new?name=spots&description=Sync%20for%20spots.maxgfr.fr&expires_in=none&gists=write";
-
-/** The former names, from when gists were the only backend. */
-export type GistErrorCode = GitHubErrorCode;
-export const GistError = GitHubError;
-export type GistError = GitHubError;
-export { whoami };
 
 interface GistFile {
   content?: string;
@@ -62,18 +50,6 @@ function spotsGist(list: Gist[]): Gist | undefined {
   );
 }
 
-export async function createGist(token: string, content: string): Promise<string> {
-  const res = await call(token, "/gists", {
-    method: "POST",
-    body: JSON.stringify({
-      description: GIST_DESCRIPTION,
-      public: false,
-      files: { [GIST_FILE]: { content } },
-    }),
-  });
-  return ((await res.json()) as Gist).id;
-}
-
 /** The content of spots.json in the gist (null if the file is missing), and who can read it. */
 export async function readGist(
   token: string,
@@ -94,13 +70,6 @@ async function fileContent(f: GistFile | undefined): Promise<string | null> {
   });
   if (!raw.ok) throw new GitHubError("server", `GitHub answered ${raw.status}`);
   return raw.text();
-}
-
-export async function writeGist(token: string, id: string, content: string): Promise<void> {
-  await call(token, `/gists/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: JSON.stringify({ files: { [GIST_FILE]: { content } } }),
-  });
 }
 
 export function gistUrl(id: string): string {

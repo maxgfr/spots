@@ -1,26 +1,22 @@
 /**
- * The phone's side of a pairing QR code: the link opened here carries the GitHub token,
- * encrypted; the code shown beside the QR on the computer opens it, and the phone connects
- * to the same sync: the same repository file, or the same gist. The computer's GitHub backup
- * repository, when it has one, is remembered here too.
+ * The phone's side of a pairing QR code: the link opened here carries the setup code of the
+ * computer's storage, encrypted; the code shown beside the QR opens it, and the phone connects to
+ * the same storage. From a computer not updated yet it is the access to the former sync, which is
+ * read once.
  */
+import type { KeepErrorCode } from "localkeep";
 import { useEffect, useState } from "preact/hooks";
 import { fmt, l, tr } from "../../i18n";
+import { readFrom } from "../../sync/former";
 import { GitHubError } from "../../sync/github";
-import {
-  isCode,
-  openPairing,
-  type PairAccess,
-  PairError,
-  type PairErrorCode,
-} from "../../sync/pair";
-import { savePairedBackup } from "../../sync/repoBackup";
-import { connectPaired, link } from "../../sync/sync";
+import { isCode, openPairing, PairError, type PairErrorCode } from "../../sync/pair";
+import { saveRepoTarget } from "../../sync/repoBackup";
+import { sync, syncStatus } from "../../sync/switch";
 import { Icon } from "../../ui/icons";
 import { ScreenHead, toast } from "../../ui/ui";
 import { requestSnap } from "../Sheet";
 import { go } from "../state";
-import { errorText } from "./Sync";
+import { FORMER_ERRORS } from "./Moved";
 
 const PAIR_ERRORS: Record<PairErrorCode, ReturnType<typeof l>> = {
   "bad-code": l(
@@ -28,14 +24,49 @@ const PAIR_ERRORS: Record<PairErrorCode, ReturnType<typeof l>> = {
     "Ce n'est pas le code affiché sous le QR code. Vérifie-le et réessaie.",
   ),
   expired: l(
-    "This QR code has expired. On your computer, open GitHub sync and show a new one.",
-    "Ce QR code a expiré. Sur ton ordinateur, ouvre la sync GitHub et affiche-en un nouveau.",
+    "This QR code has expired. On your computer, open “Your own storage” and show a new one.",
+    "Ce QR code a expiré. Sur ton ordinateur, ouvre « Ton propre stockage » et affiche-en un nouveau.",
   ),
   malformed: l(
     "This link is incomplete. On your computer, show a new QR code and scan it again.",
     "Ce lien est incomplet. Sur ton ordinateur, affiche un nouveau QR code et scanne-le à nouveau.",
   ),
 };
+
+/** What the storage answered. Its own screen has the details, and the way out. */
+const SETUP_ERRORS: Partial<Record<KeepErrorCode, ReturnType<typeof l>>> = {
+  offline: l("This device is offline.", "Cet appareil est hors ligne."),
+  network: l("Your storage could not be reached.", "Ton stockage est injoignable."),
+  auth: l("Your storage refused its credentials.", "Ton stockage a refusé ses identifiants."),
+  data: l(
+    "This device could not read or save its notebook, so nothing was sent.",
+    "Cet appareil n'a pas pu lire ou enregistrer son carnet : rien n'a été envoyé.",
+  ),
+};
+const SETUP_FAILED = l(
+  "This device could not be connected to your storage. Try again.",
+  "Cet appareil n'a pas pu être connecté à ton stockage. Réessaie.",
+);
+
+class SetupError extends Error {
+  constructor(readonly code: KeepErrorCode) {
+    super(code);
+  }
+}
+
+/** Connects to the storage of the computer. False when it waits for an answer on its screen. */
+async function connect(setup: string): Promise<boolean> {
+  const { keep } = await sync.load();
+  const result = await keep.useSetupCode(setup);
+  if (result.status === "error") throw new SetupError(result.error.code);
+  return result.status === "done";
+}
+
+function errorOf(err: unknown): string {
+  if (err instanceof PairError) return tr(PAIR_ERRORS[err.code]);
+  if (err instanceof GitHubError) return tr(FORMER_ERRORS[err.code]);
+  return tr((err instanceof SetupError && SETUP_ERRORS[err.code]) || SETUP_FAILED);
+}
 
 export function Pair({ payload }: { payload: string }) {
   const [code, setCode] = useState("");
@@ -45,45 +76,34 @@ export function Pair({ payload }: { payload: string }) {
     requestSnap("full");
   }, []);
 
-  const linked = link.value;
+  const linked = sync.isSetUp();
 
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!isCode(code)) return;
     setBusy(true);
     setError(null);
-    let access: PairAccess | null = null;
     try {
-      access = await openPairing(payload, code, Date.now());
-      await connectPaired(access);
-      const { backup, token } = access;
-      // The sync is set up: a backup that cannot be remembered does not undo it.
-      const backedUp =
-        backup &&
-        (await savePairedBackup(
-          backup,
-          backup.token === token ? link.value?.login : undefined,
-        ).catch(() => false));
+      const access = await openPairing(payload, code, Date.now());
+      if ("setup" in access) {
+        const done = await connect(access.setup);
+        if (done) toast(tr(l("Linked: your places are here", "Connecté : tes lieux sont là")));
+        return go({ name: done ? "home" : "sync" }, { replace: true });
+      }
+      await readFrom(access);
+      // Its places are here: a backup that cannot be remembered does not undo that.
+      if (access.backup) await saveRepoTarget(access.backup).catch(() => false);
       toast(
         tr(
-          backedUp
-            ? l(
-                "Linked: your places are coming in. The GitHub backup is set up too.",
-                "Connecté : tes lieux arrivent. La sauvegarde GitHub est configurée aussi.",
-              )
-            : l("Linked: your places are coming in", "Connecté : tes lieux arrivent"),
+          l(
+            "Your places are here. That device has an old version: set up sync again",
+            "Tes lieux sont là. L'autre appareil a une ancienne version : configure la sync à nouveau",
+          ),
         ),
       );
-      go({ name: "home" }, { replace: true });
+      go({ name: "sync" }, { replace: true });
     } catch (err) {
-      setError(
-        err instanceof PairError
-          ? tr(PAIR_ERRORS[err.code])
-          : errorText(
-              err instanceof GitHubError ? err.code : "server",
-              access?.target ? "repo" : "gist",
-            ),
-      );
+      setError(errorOf(err));
     } finally {
       setBusy(false);
     }
@@ -98,8 +118,8 @@ export function Pair({ payload }: { payload: string }) {
       <p class="muted" style={{ margin: 0 }}>
         {tr(
           l(
-            "Type the code shown under the QR code on your computer. This device then joins your sync, on the same GitHub repository or gist.",
-            "Tape le code affiché sous le QR code sur ton ordinateur. Cet appareil rejoint alors ta sync, sur le même dépôt ou gist GitHub.",
+            "Type the code shown under the QR code on your computer. This device then joins your sync, on the same storage.",
+            "Tape le code affiché sous le QR code sur ton ordinateur. Cet appareil rejoint alors ta sync, sur le même stockage.",
           ),
         )}
       </p>
@@ -110,7 +130,7 @@ export function Pair({ payload }: { payload: string }) {
               "This device already syncs with {who}. Linking it replaces that connection; the places on this device are kept.",
               "Cet appareil se synchronise déjà avec {who}. Le connecter remplace cette connexion ; les lieux de cet appareil sont gardés.",
             ),
-            { who: linked.login ? `@${linked.login}` : "GitHub" },
+            { who: syncStatus.value?.storage ?? tr(l("a storage", "un stockage")) },
           )}
         </div>
       )}
@@ -132,7 +152,7 @@ export function Pair({ payload }: { payload: string }) {
         </p>
       )}
       <button type="submit" class="btn primary block" disabled={busy || !isCode(code)}>
-        <Icon name={busy ? "spinner" : "github"} size={18} {...(busy ? { class: "spin" } : {})} />
+        <Icon name={busy ? "spinner" : "link"} size={18} {...(busy ? { class: "spin" } : {})} />
         {linked
           ? tr(l("Replace the link", "Remplacer la connexion"))
           : tr(l("Link this device", "Connecter cet appareil"))}

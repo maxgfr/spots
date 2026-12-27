@@ -1,42 +1,57 @@
-import { expect, test } from "@playwright/test";
-import { connect, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { sealPairing } from "../src/sync/pairCrypto";
+import {
+  connectGithub,
+  expectConnected,
+  type FakeGithub,
+  fakeGithub,
+  panel,
+  serveGithub,
+} from "./fake-github";
+import { former, hasToken, type Remote, serveFormer } from "./former";
+import { english, fakeGeocoder, newDevice, pinBySearch } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await fakeGeocoder(page);
   await english(page);
 });
 
-test("a phone joins the sync by scanning the QR code and typing its code", async ({
-  page,
-  browser,
-}) => {
-  const github = fakeGitHub();
-  await github.attach(page);
+/** Pins a place, sets the storage up and shows the QR code: its link and the code beside it. */
+async function showQr(page: Page, github: FakeGithub) {
+  await serveGithub(page.context(), github);
   await page.goto("./");
   await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
-  await connect(page, "good-token");
-  await expect(page.getByText("@tester")).toBeVisible();
-  await expect
-    .poll(() => [...github.gists.values()][0]?.content ?? "")
-    .toContain("Le Petit Cambodge");
-
+  await page.goto("./#/sync");
+  await expect(page.getByRole("button", { name: "Link a phone" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Set up your storage" }).click();
+  await connectGithub(page);
+  await expectConnected(page);
   // The pairing's cryptography (pqbox, Argon2id) runs in its worker, off the page's thread.
   const worker = page.waitForEvent("worker", (w) => w.url().endsWith("/pair-worker.js"));
   await page.getByRole("button", { name: "Link a phone" }).click();
   await worker;
   const qr = page.getByRole("img", { name: "QR code to link a phone" });
   await expect(qr).toBeVisible();
-  const url = (await qr.getAttribute("data-url")) ?? "";
-  const code = (await page.locator(".pair-code").textContent()) ?? "";
-  expect(url).toMatch(/^http:\/\/localhost:4317\/#pair=[\w-]+$/);
-  expect(url).not.toContain("good-token");
+  return {
+    qr,
+    url: (await qr.getAttribute("data-url")) ?? "",
+    code: (await page.locator(".pair-code").textContent()) ?? "",
+  };
+}
+
+const phoneOn = (browser: Browser, github: FakeGithub) =>
+  newDevice(browser, (context) => serveGithub(context, github));
+
+test("a phone joins the sync by scanning the QR code and typing its code", async ({
+  page,
+  browser,
+}) => {
+  const github = fakeGithub();
+  const { qr, url, code } = await showQr(page, github);
+  expect(url).toMatch(/^http:\/\/localhost:\d+\/#pair=[\w-]+$/);
   expect(code).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
 
-  const other = await browser.newContext();
-  const phone = await other.newPage();
-  await github.attach(phone);
-  await fakeGeocoder(phone);
-  await english(phone);
+  const phone = await phoneOn(browser, github);
   await phone.goto(url);
   await expect(phone.getByRole("heading", { name: "Link this device" })).toBeVisible();
   // The payload left the address bar as soon as it was read.
@@ -48,15 +63,19 @@ test("a phone joins the sync by scanning the QR code and typing its code", async
   await phone.getByRole("button", { name: "Link this device" }).click();
   await expect(phone.getByRole("alert")).toContainText("not the code shown under the QR code");
 
-  // Typed in lowercase, without the dash.
+  // Typed in lowercase, without the dash. The storage does not answer at first.
+  github.fail = () => 500;
   await field.fill(code.replace("-", "").toLowerCase());
   await phone.getByRole("button", { name: "Link this device" }).click();
-  await expect(phone.getByText("Linked: your places are coming in")).toBeVisible();
+  await expect(phone.getByRole("alert")).toContainText("could not be connected to your storage");
+  github.fail = () => undefined;
+  await phone.getByRole("button", { name: "Link this device" }).click();
+  await expect(phone.getByText("Linked: your places are here")).toBeVisible();
   await expect(phone.getByText("Le Petit Cambodge")).toBeVisible();
-  // The same gist, not a new one.
-  expect(github.gists.size).toBe(1);
+  // The same file, not a new one.
+  expect([...github.files.keys()]).toEqual(["localkeep/spots.lk"]);
   await phone.goto("./#/sync");
-  await expect(phone.getByText("@tester")).toBeVisible();
+  await expect(panel(phone).getByText("Connected to GitHub")).toBeVisible();
 
   // Hidden, then shown again: a fresh pairing each time.
   await page.getByRole("button", { name: "Hide" }).click();
@@ -64,75 +83,19 @@ test("a phone joins the sync by scanning the QR code and typing its code", async
   await page.getByRole("button", { name: "Link a phone" }).click();
   await expect(qr).toBeVisible();
   expect(await qr.getAttribute("data-url")).not.toBe(url);
-  await other.close();
-});
-
-test("the QR code hands over the GitHub backup repository too", async ({ page, browser }) => {
-  const github = fakeGitHub({ "tester/notes": { private: true } });
-  await github.attach(page);
-  await page.goto("./");
-  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
-  await page.goto("./#/import");
-  await page.getByText("Back up to a GitHub repository").click();
-  await page.getByLabel("Token").fill("good-token");
-  await page.getByLabel("Repository").fill("tester/notes");
-  await page.getByRole("button", { name: "Save to GitHub" }).click();
-  await expect(page.getByRole("link", { name: "tester/notes · spots.json" })).toBeVisible();
-
-  await connect(page, "good-token");
-  await expect(page.getByText("@tester")).toBeVisible();
-  await page.getByRole("button", { name: "Link a phone" }).click();
-  const qr = page.getByRole("img", { name: "QR code to link a phone" });
-  await expect(qr).toBeVisible();
-  await expect(
-    page.getByText("give access to your sync and to your GitHub backup repository"),
-  ).toBeVisible();
-  const url = (await qr.getAttribute("data-url")) ?? "";
-  const code = (await page.locator(".pair-code").textContent()) ?? "";
-  expect(url).not.toContain("good-token");
-  expect(url).not.toContain("notes");
-
-  const other = await browser.newContext();
-  const phone = await other.newPage();
-  await github.attach(phone);
-  await fakeGeocoder(phone);
-  await english(phone);
-  await phone.goto(url);
-  await phone.getByLabel("Pairing code").fill(code);
-  await phone.getByRole("button", { name: "Link this device" }).click();
-  await expect(phone.getByText("The GitHub backup is set up too.")).toBeVisible();
-  await expect(phone.getByText("Le Petit Cambodge")).toBeVisible();
-  // The same backup repository, remembered across a reload.
-  await phone.goto("./#/import");
-  await expect(phone.getByRole("link", { name: "tester/notes · spots.json" })).toBeVisible();
-  await expect(phone.locator(".notice").getByText("@tester")).toBeVisible();
-  await other.close();
+  await phone.context().close();
 });
 
 test("a device not linked yet opens a pasted pairing link", async ({ page, browser }) => {
-  const github = fakeGitHub();
-  await github.attach(page);
-  await page.goto("./");
-  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
-  await connect(page, "good-token");
-  await expect(page.getByText("@tester")).toBeVisible();
-  await page.getByRole("button", { name: "Link a phone" }).click();
-  const qr = page.getByRole("img", { name: "QR code to link a phone" });
-  await expect(qr).toBeVisible();
-  const url = (await qr.getAttribute("data-url")) ?? "";
-  const code = (await page.locator(".pair-code").textContent()) ?? "";
-
-  const other = await browser.newContext();
-  const phone = await other.newPage();
-  await github.attach(phone);
-  await fakeGeocoder(phone);
-  await english(phone);
+  const github = fakeGithub();
+  const { url, code } = await showQr(page, github);
+  const phone = await phoneOn(browser, github);
   await phone.goto("./#/sync");
   await expect(phone.getByText("Link from another device")).toBeVisible();
   await expect(phone.getByRole("button", { name: "Scan the QR code" })).toBeVisible();
 
   const field = phone.getByLabel("Or paste its link");
-  await field.fill(url.replace("http://localhost:4317", "https://example.com"));
+  await field.fill(url.replace(/^http:\/\/localhost:\d+/, "https://example.com"));
   await phone.getByRole("button", { name: "Open the link" }).click();
   await expect(phone.getByRole("alert")).toContainText("This is not a spots pairing link");
 
@@ -142,13 +105,43 @@ test("a device not linked yet opens a pasted pairing link", async ({ page, brows
   expect(phone.url()).not.toContain("pair=");
   await phone.getByLabel("Pairing code").fill(code);
   await phone.getByRole("button", { name: "Link this device" }).click();
-  await expect(phone.getByText("Linked: your places are coming in")).toBeVisible();
+  await expect(phone.getByText("Linked: your places are here")).toBeVisible();
   await expect(phone.getByText("Le Petit Cambodge")).toBeVisible();
-  expect(github.gists.size).toBe(1);
-  await phone.goto("./#/sync");
-  await expect(phone.getByText("@tester")).toBeVisible();
-  await other.close();
+  await phone.context().close();
 });
+
+for (const [name, access] of [
+  ["a gist", {}],
+  [
+    "a repository",
+    {
+      target: { kind: "repo", owner: "tester", repo: "notes", branch: "main", path: "spots.json" },
+    },
+  ],
+] as const) {
+  test(`the QR code of a device not updated yet, synced with ${name}, brings its places`, async ({
+    browser,
+  }) => {
+    const remote: Remote = { calls: [], content: former("gist").remote };
+    const phone = await newDevice(browser, (context) => serveFormer(context, remote));
+    const backup = { owner: "tester", repo: "notes", branch: "main", path: "spots.json" };
+    const plain = { token: "good-token", exp: Date.now() + 60_000, ...access, backup };
+    const bytes = sealPairing("ABCDEFGH", new TextEncoder().encode(JSON.stringify(plain)));
+    await phone.goto(`./#pair=${Buffer.from(bytes).toString("base64url")}`);
+    await phone.getByLabel("Pairing code").fill("ABCD-EFGH");
+    await phone.getByRole("button", { name: "Link this device" }).click();
+    await expect(phone.getByRole("heading", { name: "Your own storage" })).toBeVisible();
+    await expect(phone.getByText("Sync has moved to your own storage")).toBeVisible();
+    // Its token is not kept, and nothing was written there.
+    expect(await hasToken(phone)).toBe(false);
+    expect(remote.calls.filter((call) => !call.startsWith("GET "))).toEqual([]);
+    // The repository it backs up to can still be read here.
+    await expect(phone.getByText("Your backup on GitHub")).toBeVisible();
+    await phone.goto("./#/");
+    await expect(phone.locator(".place-row")).toHaveCount(2);
+    await phone.context().close();
+  });
+}
 
 test("a refused camera says so, and the link can still be pasted", async ({ page }) => {
   await page.addInitScript(() => {

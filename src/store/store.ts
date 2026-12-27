@@ -12,7 +12,8 @@
  */
 import { computed, effect, signal } from "@preact/signals";
 import { l, tr } from "../i18n";
-import { normalizeDoc } from "./merge";
+import { sync } from "../sync/switch";
+import { holdsAll, merge, normalizeDoc, sameDoc } from "./merge";
 import {
   alive,
   type Doc,
@@ -32,13 +33,20 @@ import { type Copy, joinCopies, readCopy, Stash, writeCopy } from "./stash";
 const DB_NAME = "spots";
 const STORE = "notebook";
 const ID = "doc";
+/** What was found in place of a notebook, or of a part of one, and could not be read. */
+const UNREADABLE = "unreadable";
 
 /**
  * The tags a new notebook starts with. Fixed ids and a zero timestamp, so two
  * devices that each start a notebook and then sync end up with one set, and any
  * edit wins over the default.
  */
-const STARTER_TAGS: { id: string; name: ReturnType<typeof l>; color: TagColor; icon: string }[] = [
+export const STARTER_TAGS: {
+  id: string;
+  name: ReturnType<typeof l>;
+  color: TagColor;
+  icon: string;
+}[] = [
   { id: "starter-food", name: l("Food", "Resto"), color: "vermilion", icon: "utensils" },
   { id: "starter-coffee", name: l("Coffee", "Café"), color: "green", icon: "coffee" },
   { id: "starter-drinks", name: l("Drinks", "Bar"), color: "plum", icon: "wine" },
@@ -120,6 +128,8 @@ const channel =
   typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spots-notebook");
 /** The notebook as this tab last stored it: anything else found there came from another tab. */
 let lastWritten = "";
+/** IndexedDB refused the last write: the notebook is in localStorage, which only this device reads. */
+let onlyStashed = false;
 let loaded = false;
 /** The stored notebook is not known here yet: the starter tags say nothing about it. */
 let early = legacy?.early ?? true;
@@ -133,6 +143,11 @@ function parse(json: string): Doc | null {
   } catch {
     return null;
   }
+}
+
+/** Whether every record of a stored notebook could be read. */
+function readWhole(json: string, read: Doc | null): read is Doc {
+  return read !== null && holdsAll(read, JSON.parse(json));
 }
 
 /** `mine` joined with the stored notebook, which has its own starter tags (or none). */
@@ -162,8 +177,8 @@ async function store(d: Doc): Promise<Doc | null> {
       if (typeof raw === "string" && raw !== lastWritten) {
         other = parse(raw);
         // Written by a later version, or damaged: set aside rather than lost.
-        if (!other) s.put(raw, "unreadable");
-        else json = JSON.stringify(join(d, other));
+        if (!readWhole(raw, other)) s.put(raw, UNREADABLE);
+        if (other) json = JSON.stringify(join(d, other));
       }
       s.put(json, ID);
     };
@@ -180,6 +195,7 @@ async function write(d: Doc): Promise<boolean> {
       const other = await store(d);
       if (other) take({ doc: other, early: false });
     } catch (err) {
+      onlyStashed = true;
       try {
         take(stash.put({ doc: d, early }));
       } catch {
@@ -193,6 +209,7 @@ async function write(d: Doc): Promise<boolean> {
     }
     channel?.postMessage(writeCopy({ doc: d, early }));
   }
+  onlyStashed = false;
   // IndexedDB holds the notebook: the copy goes, or comes in first when another tab wrote it.
   for (let left = stash.clear(); left; left = stash.clear()) {
     const before = doc.value;
@@ -230,7 +247,7 @@ async function load(tries = 5): Promise<void> {
     const raw = await idb("readonly", (s) => s.get(ID));
     const stored = typeof raw === "string" ? parse(raw) : null;
     if (stored) {
-      lastWritten = raw as string;
+      if (readWhole(raw as string, stored)) lastWritten = raw as string;
       take({ doc: stored, early: false });
     }
   } catch {
@@ -274,6 +291,78 @@ if (typeof window !== "undefined") {
   });
 }
 
+/**
+ * Resolves once IndexedDB holds the notebook with all that was just typed in it, and rejects when it
+ * does not: what is on screen is then the only copy there is.
+ */
+export async function stored(): Promise<void> {
+  await notebookLoaded;
+  await persist(doc.value);
+  if (pending || onlyStashed) throw new Error("This browser did not keep the notebook.");
+}
+
+/** The notebook as IndexedDB holds it. Rejects when it cannot tell all of what it held. */
+export async function readStored(): Promise<Doc> {
+  await stored();
+  if (await setAside()) throw new Error("A part of the notebook could not be read.");
+  const raw = await idb("readonly", (s) => s.get(ID));
+  const read = typeof raw === "string" ? parse(raw) : null;
+  if (!read || !readWhole(raw, read)) throw new Error("The notebook could not be read.");
+  return read;
+}
+
+/**
+ * Changes the notebook in one transaction, from what is stored and on screen then. `change` gives
+ * undefined to leave it as it is. What is typed from there on is typed over its result, and the
+ * other tabs take it in as they do for each other.
+ */
+export async function changeStored(change: (here: Doc) => Doc | undefined): Promise<boolean> {
+  await stored();
+  let next: Doc | undefined;
+  let refused: unknown;
+  try {
+    await idb("readwrite", (s) => {
+      const get = s.get(ID);
+      get.onsuccess = () => {
+        try {
+          const held = typeof get.result === "string" ? parse(get.result) : null;
+          if (!held) throw new Error("The notebook could not be read.");
+          next = change(join(doc.value, held));
+          if (!next) return;
+          const json = JSON.stringify(next);
+          s.put(json, ID);
+          lastWritten = json;
+          doc.value = next;
+        } catch (err) {
+          refused = err;
+          s.transaction.abort();
+        }
+      };
+      return get;
+    });
+  } catch (err) {
+    if (next) {
+      // On screen all the same: stored as if it had been typed, when the browser takes it again.
+      lastWritten = "";
+      void persist(doc.value);
+    }
+    throw refused ?? err;
+  }
+  if (next) channel?.postMessage(writeCopy({ doc: next, early: false }));
+  return next !== undefined;
+}
+
+/** What could not be read of the stored notebook, as it was found; undefined when there is nothing. */
+export async function setAside(): Promise<string | undefined> {
+  const raw: unknown = await idb("readonly", (s) => s.get(UNREADABLE));
+  return typeof raw === "string" ? raw : undefined;
+}
+
+/** Gives up what could not be read. */
+export async function dropSetAside(): Promise<void> {
+  await idb("readwrite", (s) => s.delete(UNREADABLE));
+}
+
 export const places = computed(() =>
   alive(doc.value.places).sort((a, b) => b.createdAt - a.createdAt),
 );
@@ -298,6 +387,7 @@ export function mainTag(p: Place): Tag | undefined {
 
 function commit(next: Doc): void {
   doc.value = next;
+  sync.changed();
 }
 
 /** A place to add; `createdAt` is now unless given (an import keeps the original date). */
@@ -312,13 +402,16 @@ export function addPlace(input: NewPlace): Place {
   return place;
 }
 
-/** Changes some fields of a place; a field given as undefined is removed. */
+/**
+ * Changes some fields of a place; a field given as undefined is removed. One deleted meanwhile, here
+ * or on another device, stays so unless the patch takes `deletedAt` away.
+ */
 export function updatePlace(
   id: string,
   patch: { [K in keyof Omit<Place, "id" | "createdAt">]?: Place[K] | undefined },
 ): void {
   const cur = doc.value.places[id];
-  if (!cur) return;
+  if (!cur || (cur.deletedAt !== undefined && !("deletedAt" in patch))) return;
   const next = { ...cur, ...patch, updatedAt: stampAfter(cur) } as Record<string, unknown>;
   for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
   commit({ ...doc.value, places: { ...doc.value.places, [id]: next as unknown as Place } });
@@ -362,7 +455,7 @@ export function addTag(input: { name: string; color: TagColor; icon: string }): 
 
 export function updateTag(id: string, patch: Partial<Pick<Tag, "name" | "color" | "icon">>): void {
   const cur = doc.value.tags[id];
-  if (!cur) return;
+  if (!cur || cur.deletedAt !== undefined) return;
   commit({
     ...doc.value,
     tags: { ...doc.value.tags, [id]: { ...cur, ...patch, updatedAt: stampAfter(cur) } },
@@ -394,7 +487,7 @@ export function addList(input: { name: string; description?: string }): List {
 
 export function updateList(id: string, patch: Partial<Pick<List, "name" | "description">>): void {
   const cur = doc.value.lists[id];
-  if (!cur) return;
+  if (!cur || cur.deletedAt !== undefined) return;
   commit({
     ...doc.value,
     lists: { ...doc.value.lists, [id]: { ...cur, ...patch, updatedAt: stampAfter(cur) } },
@@ -429,7 +522,13 @@ export function replaceDoc(next: Doc): void {
   commit(next);
 }
 
-/** Erases every place, tag and list (the starter tags come back); resolves to the notebook before, for an undo. */
+/** Takes in another copy of the notebook: the newer edit of every record wins. */
+export function mergeIn(other: Doc): void {
+  const merged = merge(doc.value, other);
+  if (!sameDoc(merged, doc.value)) commit(merged);
+}
+
+/** Erases every place, tag and list (the starter tags come back); gives the notebook before, for an undo. */
 export function resetNotebook(): Doc {
   const before = doc.value;
   commit(eraseAll(before, Date.now(), starterDoc()));

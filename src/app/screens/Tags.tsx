@@ -2,10 +2,10 @@
  * Tags: the label inks. Each has a name, an ink and a glyph, printed on every
  * label of its places, and doubles as a filter on the map.
  */
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { l, plural, tr } from "../../i18n";
 import { TAG_COLORS, type Tag, type TagColor } from "../../store/model";
-import { addTag, deleteTag, places, restoreTag, tags, updateTag } from "../../store/store";
+import { addTag, deleteTag, places, restoreTag, tagById, tags, updateTag } from "../../store/store";
 import { INKS } from "../../ui/colors";
 import { Icon, TAG_ICONS, TagGlyph } from "../../ui/icons";
 import { inkStyle, ScreenHead, toast } from "../../ui/ui";
@@ -28,6 +28,12 @@ export function Tags() {
     requestSnap("full");
   }, []);
 
+  /** The tag whose name is being typed: deleted elsewhere, it stays until that is saved. */
+  const typing = useRef<Tag | null>(null);
+  const kept = typing.current;
+  const shown =
+    kept && kept.id === open && !tagById.value.has(kept.id) ? [...tags.value, kept] : tags.value;
+
   const counts = new Map<string, number>();
   for (const p of places.value)
     for (const id of p.tagIds) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -46,7 +52,7 @@ export function Tags() {
     <div class="stack">
       <ScreenHead title={tr(l("Tags", "Tags"))} />
       <ul class="menu-list">
-        {tags.value.map((t) => {
+        {shown.map((t) => {
           const n = counts.get(t.id) ?? 0;
           return (
             <li key={t.id}>
@@ -67,7 +73,16 @@ export function Tags() {
                 </span>
                 <Icon name="down" />
               </button>
-              {open === t.id && <TagEditor tag={t} count={n} onDone={() => setOpen(null)} />}
+              {open === t.id && (
+                <TagEditor
+                  tag={t}
+                  count={n}
+                  onTyping={(on) => {
+                    typing.current = on ? t : null;
+                  }}
+                  onDone={() => setOpen(null)}
+                />
+              )}
             </li>
           );
         })}
@@ -80,8 +95,34 @@ export function Tags() {
   );
 }
 
-function TagEditor({ tag, count, onDone }: { tag: Tag; count: number; onDone: () => void }) {
+function TagEditor({
+  tag,
+  count,
+  onTyping,
+  onDone,
+}: {
+  tag: Tag;
+  count: number;
+  onTyping: (on: boolean) => void;
+  onDone: () => void;
+}) {
   const [name, setName] = useState(tag.name);
+  /** The name this field started from: one that was not typed over follows the other devices. */
+  const opened = useRef(tag.name);
+  useEffect(() => {
+    const was = opened.current;
+    opened.current = tag.name;
+    setName((now) => (now === was ? tag.name : now));
+  }, [tag.name]);
+  const saveName = () => {
+    const next = name.trim();
+    onTyping(false);
+    if (!next || next === opened.current) return;
+    opened.current = next;
+    // Deleted meanwhile on another device: a name typed here means it is wanted.
+    if (tagById.value.has(tag.id)) updateTag(tag.id, { name: next });
+    else restoreTag({ ...tag, name: next });
+  };
   return (
     <div class="stack" style={{ padding: "14px 18px 18px", borderBottom: "1px solid var(--rule)" }}>
       <label class="field">
@@ -89,10 +130,11 @@ function TagEditor({ tag, count, onDone }: { tag: Tag; count: number; onDone: ()
         <input
           class="input"
           value={name}
-          onInput={(e) => setName(e.currentTarget.value)}
-          onBlur={() =>
-            name.trim() && name.trim() !== tag.name && updateTag(tag.id, { name: name.trim() })
-          }
+          onInput={(e) => {
+            setName(e.currentTarget.value);
+            onTyping(e.currentTarget.value !== opened.current);
+          }}
+          onBlur={saveName}
         />
       </label>
       <div class="field">
@@ -134,7 +176,7 @@ function TagEditor({ tag, count, onDone }: { tag: Tag; count: number; onDone: ()
           type="button"
           class="btn shell"
           onClick={() => {
-            if (name.trim() && name.trim() !== tag.name) updateTag(tag.id, { name: name.trim() });
+            saveName();
             onDone();
           }}
         >
@@ -144,6 +186,7 @@ function TagEditor({ tag, count, onDone }: { tag: Tag; count: number; onDone: ()
           type="button"
           class="btn danger"
           onClick={() => {
+            onTyping(false);
             deleteTag(tag.id);
             toast(
               count > 0

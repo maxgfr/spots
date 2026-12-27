@@ -1,6 +1,6 @@
 /** What a person made must not be lost: slow or full storage, two tabs, clocks, erasing, leaving. */
 import { expect, type Page, test } from "@playwright/test";
-import { connect, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
+import { english, fakeGeocoder, pinBySearch, stored } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await fakeGeocoder(page);
@@ -80,6 +80,7 @@ test("a backup imported after erasing everything brings it all back", async ({ p
   await page.getByRole("button", { name: "Download a backup first" }).click();
   const file = await (await download).path();
   await page.getByRole("button", { name: "Erase everything" }).click();
+  await expect(page.getByText("Notebook erased")).toBeVisible();
   await page.goto("./#/import");
   await page.locator('input[type="file"]').setInputFiles(file);
   await page.getByRole("button", { name: "Import", exact: true }).click();
@@ -103,37 +104,17 @@ test("two backups picked together both come in", async ({ page }) => {
 });
 
 test("an edit holds against a record stamped by a clock that runs ahead", async ({ page }) => {
-  const github = fakeGitHub();
-  await github.attach(page);
   await page.goto("./");
   const ahead = Date.now() + 86_400_000;
   await importBackups(page, {
     name: "phone.json",
     buffer: backup([{ id: "a", name: "Holybelly", lat: 48.87, lng: 2.36, updatedAt: ahead }]),
   });
-  await connect(page, "good-token");
-  await expect(page.getByText("@tester")).toBeVisible();
   await page.goto("./#/p/a");
   await page.getByRole("button", { name: "Visited" }).click();
-  await expect
-    .poll(() => [...github.gists.values()][0]?.content ?? "", { timeout: 10_000 })
-    .toContain('"visited"');
+  await expect.poll(async () => (await stored(page)).places.a?.state).toBe("visited");
+  expect((await stored(page)).places.a?.updatedAt).toBeGreaterThan(ahead);
   await expect(page.getByRole("button", { name: "Visited", pressed: true })).toBeVisible();
-});
-
-test("a gist this version cannot read is left alone", async ({ page }) => {
-  const github = fakeGitHub();
-  await github.attach(page);
-  const newer = '{"app":"spots","version":2,"doc":{"version":2,"spots":[]}}';
-  github.gists.set("g0", {
-    description: "spots — my places (https://maxgfr.github.io/spots/)",
-    content: newer,
-  });
-  await page.goto("./");
-  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
-  await connect(page, "good-token");
-  await expect(page.getByText("not a notebook this version can read").first()).toBeVisible();
-  expect(github.gists.get("g0")?.content).toBe(newer);
 });
 
 test("a full storage is told on every screen, and saves again once there is room", async ({

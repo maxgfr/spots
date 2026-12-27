@@ -1,17 +1,15 @@
 /**
- * Merging two copies of the notebook, for sync. Each collection is a union by id; when both
+ * Merging two copies of the notebook: two tabs, a backup, or the file of a former sync. Each collection is a union by id; when both
  * sides hold a record, the one with the larger `updatedAt` wins, and a tie is broken by
  * comparing the records' canonical JSON so that the result does not depend on argument order.
  * A tombstone is an ordinary record and follows the same rule. The merge is commutative,
  * associative and idempotent, and never mutates its inputs (records are shared, not copied).
  *
- * Also here: dropping old tombstones, comparing two docs, and turning untrusted JSON into a Doc.
+ * Also here: comparing two docs, and turning untrusted JSON into a Doc.
  */
 
 import type { Doc, Entry, List, Place, PlaceSource, PlaceState, Tag, TagColor } from "./model";
 import { TAG_COLORS, tombstone } from "./model";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const PLACE_STATES: readonly PlaceState[] = ["try", "visited", "favorite"];
 const PLACE_SOURCES: readonly PlaceSource[] = [
@@ -66,29 +64,6 @@ export function merge(a: Doc, b: Doc): Doc {
     places: mergeRecords(a.places, b.places),
     tags: mergeRecords(a.tags, b.tags),
     lists: mergeRecords(a.lists, b.lists),
-  };
-}
-
-function purgeRecords<T extends Entry>(
-  records: Record<string, T>,
-  now: number,
-  maxAgeMs: number,
-): Record<string, T> {
-  const out: Record<string, T> = {};
-  for (const [id, record] of Object.entries(records)) {
-    if (record.deletedAt !== undefined && now - record.deletedAt > maxAgeMs) continue;
-    out[id] = record;
-  }
-  return out;
-}
-
-/** Drops the tombstones deleted more than `maxAgeMs` ago (90 days by default). */
-export function purgeTombstones(doc: Doc, now: number, maxAgeMs = 90 * DAY_MS): Doc {
-  return {
-    version: 1,
-    places: purgeRecords(doc.places, now, maxAgeMs),
-    tags: purgeRecords(doc.tags, now, maxAgeMs),
-    lists: purgeRecords(doc.lists, now, maxAgeMs),
   };
 }
 
@@ -290,16 +265,12 @@ export function isBareDoc(raw: unknown): boolean {
   });
 }
 
-/** Whether an untrusted doc still holds what was deleted, as earlier versions wrote it. */
-export function holdsDeleted(raw: unknown): boolean {
+/** Whether every record of a stored notebook is in what was read of it. */
+export function holdsAll(read: Doc, raw: unknown): boolean {
   if (!isObject(raw)) return false;
-  return COLLECTIONS.some((c) =>
-    Object.values(isObject(raw[c]) || Array.isArray(raw[c]) ? (raw[c] as object) : {}).some(
-      (r) =>
-        isObject(r) &&
-        finite(r.deletedAt) !== undefined &&
-        ([r.name, r.address, r.note, r.description, r.url].some((v) => str(v) !== "") ||
-          [r.lat, r.lng].some((v) => (finite(v) ?? 0) !== 0)),
-    ),
-  );
+  return COLLECTIONS.every((c) => {
+    const records = raw[c];
+    if (!isObject(records)) return records === undefined;
+    return Object.keys(records).every((id) => Object.hasOwn(read[c], id));
+  });
 }

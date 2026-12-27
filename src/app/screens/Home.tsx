@@ -14,6 +14,7 @@ import { IconButton, Mini } from "../../ui/ui";
 import { focusSearch } from "../Search";
 import { currentSnap, requestSnap } from "../Sheet";
 import { filterListId, filterTagIds, go, passesFilters, userPosition } from "../state";
+import { Moved } from "./Moved";
 
 type Sort = "near" | "recent";
 
@@ -24,7 +25,14 @@ export function Home() {
   }, []);
 
   const all = places.value;
-  if (all.length === 0) return <FirstVisit />;
+  if (all.length === 0) {
+    return (
+      <div class="stack">
+        <Moved home />
+        <FirstVisit />
+      </div>
+    );
+  }
 
   const origin = userPosition.value ?? mapCenter.value;
   const shown = all.filter(passesFilters);
@@ -35,6 +43,7 @@ export function Home() {
 
   return (
     <div>
+      <Moved home />
       <div class="row" style={{ marginBottom: "6px" }}>
         <h2 class="title" style={{ fontSize: "26px", margin: 0 }}>
           {shown.length} {plural(shown.length, l("spot", "spot"), l("spots", "spots"))}
@@ -145,8 +154,8 @@ function FirstVisit() {
       <p class="muted" style={{ margin: 0 }}>
         {tr(
           l(
-            "Pin the places you love or want to try. They stay in this browser: no account, nothing sent anywhere unless you sync.",
-            "Épingle les lieux que tu aimes ou que tu veux tester. Ils restent dans ce navigateur : pas de compte, rien n'est envoyé ailleurs sauf si tu synchronises.",
+            "Pin the places you love or want to try. They stay in this browser: no account, and nothing leaves it unless you set up your own storage. It is then encrypted first.",
+            "Épingle les lieux que tu aimes ou que tu veux tester. Ils restent dans ce navigateur : pas de compte, et rien n'en sort sauf si tu configures ton propre stockage. C'est alors chiffré d'abord.",
           ),
         )}
       </p>

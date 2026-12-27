@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { connect, english, fakeGeocoder, fakeGitHub, pinBySearch } from "./helpers";
+import { english, fakeGeocoder, pinBySearch, stored } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await fakeGeocoder(page);
@@ -23,6 +23,8 @@ test("erasing all data asks first, survives a reload, and can be undone", async 
   await page.goto("./#/menu");
   await page.getByRole("button", { name: "Erase all data…" }).click();
   await page.getByRole("button", { name: "Erase everything" }).click();
+  // The settings and safety copies of the sync go first.
+  await expect(page.getByText("Notebook erased")).toBeVisible();
   await page.goto("./");
   await page.reload();
   await expect(page.getByText("Le Petit Cambodge")).toHaveCount(0);
@@ -30,36 +32,20 @@ test("erasing all data asks first, survives a reload, and can be undone", async 
   await expect(page.getByRole("button", { name: "Food" }).first()).toBeVisible();
 });
 
-test("what is erased or deleted leaves nothing of itself, here or on GitHub", async ({ page }) => {
-  const github = fakeGitHub();
-  await github.attach(page);
+test("what is erased or deleted leaves nothing of itself here", async ({ page }) => {
   await page.goto("./");
   await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByLabel("Note").fill("The code of the door");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await connect(page, "good-token");
-  const remote = () => [...github.gists.values()][0]?.content ?? "";
-  await expect.poll(remote).toContain("The code of the door");
-
+  const text = async () => JSON.stringify(await stored(page));
+  await expect.poll(text).toContain("The code of the door");
   await page.goto("./#/menu");
   await page.getByRole("button", { name: "Erase all data…" }).click();
   await page.getByRole("button", { name: "Erase everything" }).click();
-  // The deletion itself still travels.
-  await expect.poll(remote, { timeout: 10_000 }).toContain('"deletedAt"');
-  expect(remote()).not.toContain("The code of the door");
-  expect(remote()).not.toContain("Cambodge");
-  expect(remote()).not.toContain("48.87");
-  const stored = () =>
-    page.evaluate(
-      () =>
-        new Promise<string>((resolve) => {
-          const open = indexedDB.open("spots");
-          open.onsuccess = () => {
-            const get = open.result.transaction("notebook").objectStore("notebook").get("doc");
-            get.onsuccess = () => resolve(get.result as string);
-          };
-        }),
-    );
-  await expect.poll(stored).not.toContain("Cambodge");
+  await expect.poll(text).not.toContain("Cambodge");
+  expect(await text()).not.toContain("The code of the door");
+  expect(await text()).not.toContain("48.87");
+  // The deletion itself stays, for another tab.
+  expect(await text()).toContain('"deletedAt"');
 });

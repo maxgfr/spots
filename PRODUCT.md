@@ -25,14 +25,14 @@ A personal map notebook of places, in the spirit of Mapstr, that lives entirely 
 
 ## Positioning
 
-No account, no server, no API key needed. Data stays in the browser (IndexedDB) and can be synced across devices through the user's own private GitHub Gist. Lists are shared through a link that carries the list itself. AI is optional and uses the user's own provider and key (llm-connect).
+No account, no server, no API key needed. Data stays in the browser (IndexedDB) and can be synced across devices, encrypted, through a storage of the user's own. Lists are shared through a link that carries the list itself. AI is optional and uses the user's own provider and key (llm-connect).
 
 ## Operating Context
 
 - Mobile browser in the street, one hand, sometimes poor network: the app shell and already-seen map areas work offline.
 - Desktop browser while planning: larger map, side panel, keyboard.
 - Inputs: an address or name typed, a long press on the map, a Google Maps / Apple Maps / OpenStreetMap link pasted from a message, a Google Takeout export (Saved Places.json, saved lists CSV), free text or voice handed to the AI.
-- Outputs: a shared list link, a JSON backup, a private Gist.
+- Outputs: a shared list link, a JSON backup, an encrypted copy on a storage of the user's own.
 
 ## Capabilities and Constraints
 
@@ -40,7 +40,7 @@ No account, no server, no API key needed. Data stays in the browser (IndexedDB) 
 - Tags (name, color, icon) and lists (name, description); filtering on map and list.
 - Geocoding with Photon (komoot), and Nominatim for reverse lookups, both keyless and rate-limited by fair use.
 - Map: MapLibre GL, OpenFreeMap tiles (no key), light and dark styles.
-- Sync: private Gist through a fine-grained token with only the Gists permission; the token stays on the device, encrypted at rest (XChaCha20-Poly1305 via pqbox); merge by id and update time with deletion tombstones.
+- Sync: optional, through localkeep, to a storage of the user's own (GitHub, GitLab, Codeberg, S3, WebDAV, or a folder, synced by Google Drive or iCloud for example); encrypted on the device; each place, tag and list merged on its own, and an edit that lost is set aside rather than dropped.
 - Sharing: a list encoded and compressed into the URL fragment, never sent to a server.
 - Import: Google Takeout Saved Places (GeoJSON) and saved lists (CSV, geocoded by name), JSON backup round trip.
 - Offline: precached app shell, runtime tile cache, and "keep this area offline".
@@ -59,9 +59,9 @@ None: no users, testimonials or metrics exist. Do not invent any. Demo content s
 ## Product Principles
 
 1. Pinning beats organising: capture first, sort later.
-2. The user's data is theirs: local by default, portable (JSON, Gist), never locked in.
+2. The user's data is theirs: local by default, portable (JSON, GPX), never locked in.
 3. Works with nothing: no key, no account, no server; every external service is optional or keyless.
-4. Say what leaves the device: each network destination (tiles, geocoding, GitHub, AI provider) is named where it is used.
+4. Say what leaves the device: each network destination (tiles, geocoding, the user's storage, AI provider) is named where it is used.
 
 ## Accessibility & Inclusion
 
