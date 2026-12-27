@@ -8,12 +8,13 @@
 import { signal } from "@preact/signals";
 import { type Adapter, createKeep, KeepError, type KeepState } from "localkeep";
 import { type Doc, type Entry, stampAfter, tombstone } from "../store/model";
-import { changeStored, readStored, starterDoc } from "../store/store";
-import { moved, staysDeleted } from "./moved";
+import { starterDoc } from "../store/starter";
+import { changeStored, readStored } from "../store/store";
 import {
   dateOf,
   isReadable,
   isStarter,
+  keyFor,
   labelOf,
   mergeRecord,
   recordIn,
@@ -21,17 +22,16 @@ import {
   toRecords,
   whereIs,
 } from "./records";
-import { syncStatus } from "./switch";
+import { syncLoaded, syncStatus } from "./switch";
 
 export { mountPanel } from "localkeep/panel";
 
 /** What came and this version cannot keep whole. For one sync: the next may bring what it can. */
 const refused = new Set<string>();
+/** What a later version stored here, and this one does not read whole. */
+let partial = new Set<string>();
 /** How many the last sync left alone, here and on the storage. */
 export const leftAlone = signal(0);
-
-/** The person asked for these very records: a deletion of before does not hold against that. */
-let byHand = false;
 
 const failed = (err: unknown): KeepError =>
   err instanceof KeepError
@@ -55,7 +55,6 @@ function put(next: Doc, key: string, value: Entry | undefined): boolean {
     if (made) records[where.id] = { ...made, updatedAt: stampAfter(here) };
     return false;
   }
-  if (!byHand && here?.deletedAt !== undefined && staysDeleted(here, value)) return false;
   // An older version is put back: it is the last word, or another tab would undo it.
   const older = here !== undefined && value.updatedAt <= here.updatedAt && !sameRecord(here, value);
   records[where.id] = older ? { ...value, updatedAt: here.updatedAt + 1 } : value;
@@ -68,14 +67,16 @@ export const adapter: Adapter = {
   // `changeStored` compares in the transaction that writes.
   atomic: true,
   owns: (key) => (refused.has(key) ? undefined : whereIs(key) !== undefined),
-  skip: (key) => refused.has(key),
+  skip: (key) => refused.has(key) || partial.has(key),
   label: labelOf,
   date: dateOf,
-  merge: (key, base, mine, theirs) => mergeRecord(key, base, mine, theirs, moved.value.at),
+  merge: mergeRecord,
 
   async read() {
     try {
-      return toRecords(await readStored());
+      const { doc, unknown } = await readStored();
+      partial = new Set(unknown.map(keyFor));
+      return toRecords(doc);
     } catch (err) {
       throw failed(err);
     }
@@ -128,7 +129,7 @@ let before = false;
 function told(state: KeepState): void {
   const { target, syncing, question, error, last } = state;
   if (before && !syncing) {
-    leftAlone.value = refused.size;
+    leftAlone.value = refused.size + partial.size;
     refused.clear();
   }
   before = syncing;
@@ -140,30 +141,4 @@ function told(state: KeepState): void {
 }
 keep.subscribe(told);
 told(keep.state);
-
-const idle = () =>
-  new Promise<void>((resolve) => {
-    if (!keep.state.syncing) return resolve();
-    const leave = keep.subscribe(({ syncing }) => {
-      if (syncing) return;
-      leave();
-      resolve();
-    });
-  });
-
-const asked =
-  <A extends unknown[], T>(run: (...args: A) => Promise<T>) =>
-  async (...args: A): Promise<T> => {
-    await idle();
-    byHand = true;
-    try {
-      return await run(...args);
-    } finally {
-      byHand = false;
-    }
-  };
-keep.restoreCopy = asked(keep.restoreCopy);
-keep.restoreAside = asked(keep.restoreAside);
-const { answer } = keep;
-const bringBack = asked(answer);
-keep.answer = (choice) => (choice === "keep" ? bringBack(choice) : answer(choice));
+syncLoaded.value = true;

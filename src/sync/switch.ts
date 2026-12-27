@@ -16,3 +16,5 @@ export interface SyncStatus {
   last?: Date;
 }
 export const syncStatus = signal<SyncStatus | undefined>(undefined);
+/** `syncStatus` tells: set up and still undefined, it is a setup that did not end. */
+export const syncLoaded = signal(false);

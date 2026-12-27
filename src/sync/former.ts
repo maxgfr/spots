@@ -3,15 +3,17 @@
  *
  * A device linked to it reads that file one last time, and joins it with the notebook here as every
  * sync did. The file is never written, nor deleted: a device not updated yet still uses it. The
- * token is forgotten once all of it is stored here, and not before.
+ * token is forgotten once all of it is stored here, or when the person gives it up, and not before.
  */
 import { signal } from "@preact/signals";
 import { secureStorage } from "llm-connect";
-import { parseOwnFile } from "../import/backup";
-import { mergeIn, notebookLoaded, stored } from "../store/store";
+import { isWhole, parseOwnFile } from "../import/backup";
+import { withFormerDeletions } from "../store/merge";
+import type { Doc } from "../store/model";
+import { markFormerDeletions, mergeIn, notebookLoaded, stored } from "../store/store";
 import { findGist, gistUrl, readGist } from "./gist";
 import { GitHubError, type GitHubErrorCode } from "./github";
-import { type FormerFile, leaveFormer, rememberMove } from "./moved";
+import { type FormerFile, leaveFormer, moved, rememberMove } from "./moved";
 import type { FormerAccess } from "./pair";
 import { type RepoTarget, readFile, repoFileUrl } from "./repo";
 
@@ -83,8 +85,14 @@ export const waiting = signal<{ file: FormerFile; reading: boolean; error?: Form
   null,
 );
 
-/** Reads the file, and joins it with the notebook here. Its token may then be forgotten. */
-async function readLastTime(l: FormerLink): Promise<void> {
+interface FormerNotebook {
+  doc: Doc;
+  /** Every record of the file is in `doc`. */
+  whole: boolean;
+  file: FormerFile;
+}
+
+async function readNotebook(l: FormerLink): Promise<FormerNotebook> {
   const file = fileOf(l);
   let content: string | null | undefined;
   if (l.kind === "gist") {
@@ -93,10 +101,16 @@ async function readLastTime(l: FormerLink): Promise<void> {
     if (gist.isPublic) file.isPublic = true;
   } else content = (await readFile(l.token, l))?.content;
   if (!content?.trim()) throw new GitHubError("not-found", "The file is not there");
-  const other = parseOwnFile(content);
-  if (!other) throw new GitHubError("not-a-backup", "The file is not a spots notebook");
-  mergeIn(other);
+  const doc = parseOwnFile(content);
+  if (!doc) throw new GitHubError("not-a-backup", "The file is not a spots notebook");
+  return { doc, whole: isWhole(content, doc), file };
+}
+
+/** Joins it with the notebook here. The token may be forgotten after that, and not when it throws. */
+async function takeIn({ doc, whole, file }: FormerNotebook): Promise<void> {
+  mergeIn(withFormerDeletions(doc));
   await stored();
+  if (!whole) throw new GitHubError("incomplete", "A part of the file could not be read");
   rememberMove(file);
 }
 
@@ -106,38 +120,54 @@ const alone = <T>(run: () => Promise<T>): Promise<T> =>
     ? navigator.locks.request("spots-former", run)
     : run();
 
+/** The version before holds the link in memory: its tabs would go on writing the file. */
+const formerTabs =
+  typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spots-link");
+
+/** Raised when the person gives the former file up: what is being read is then not wanted. */
+let givenUp = 0;
+
 /** Reads the former file if this device is still linked to one. Tried again when the app starts. */
-export function finishFormer(): Promise<void> {
-  return alone(async () => {
-    await notebookLoaded;
-    let link: FormerLink | null;
-    try {
-      link = await loadLink();
-    } catch {
-      // Kept as it is: the browser may give it another time, or a later version read it.
-      return;
-    }
-    if (!link) {
-      waiting.value = null;
-      return;
-    }
+export async function finishFormer(): Promise<void> {
+  await notebookLoaded;
+  let link: FormerLink | null;
+  try {
+    link = await loadLink();
+  } catch {
+    // Kept as it is: the browser may give it another time, or a later version read it.
+    return;
+  }
+  if (!link) {
+    waiting.value = null;
+    return;
+  }
+  formerTabs?.postMessage("unlinked");
+  if (moved.value.at === undefined) {
+    markFormerDeletions();
     leaveFormer();
-    const file = fileOf(link);
-    waiting.value = { file, reading: true };
-    try {
-      await readLastTime(link);
+  }
+  const started = givenUp;
+  const file = fileOf(link);
+  waiting.value = { file, reading: true };
+  try {
+    const notebook = await readNotebook(link);
+    await alone(async () => {
+      // Read by another tab meanwhile, or given up: everything may have been erased since.
+      if (!(await loadLink())) return;
+      await takeIn(notebook);
       // Left there by a browser that refuses: it is read once more at the next start.
       await forgetLink().catch(() => {});
-      waiting.value = null;
-    } catch (err) {
-      const error = err instanceof GitHubError ? err.code : "storage";
-      waiting.value = { file, reading: false, error };
-    }
-  });
+    });
+    waiting.value = null;
+  } catch (err) {
+    const error = err instanceof GitHubError ? err.code : "storage";
+    waiting.value = givenUp === started ? { file, reading: false, error } : null;
+  }
 }
 
 /** The person gives the former file up on this device: it stays on GitHub, and the token goes. */
 export function giveUpFormer(): Promise<void> {
+  givenUp++;
   return alone(async () => {
     await forgetLink();
     waiting.value = null;
@@ -150,10 +180,16 @@ export function giveUpFormer(): Promise<void> {
  */
 export async function readFrom({ token, target }: FormerAccess): Promise<void> {
   await notebookLoaded;
-  leaveFormer();
-  if (target) return readLastTime({ token, ...target });
-  const { id, publicId } = await findGist(token);
-  const gistId = id ?? publicId;
-  if (!gistId) throw new GitHubError("not-found", "No gist of spots");
-  await readLastTime({ kind: "gist", token, gistId });
+  const started = givenUp;
+  let link: FormerLink;
+  if (target) link = { token, ...target };
+  else {
+    const { id, publicId } = await findGist(token);
+    const gistId = id ?? publicId;
+    if (!gistId) throw new GitHubError("not-found", "No gist of spots");
+    link = { kind: "gist", token, gistId };
+  }
+  const notebook = await readNotebook(link);
+  if (givenUp !== started) throw new Error("Everything was erased meanwhile");
+  await takeIn(notebook);
 }

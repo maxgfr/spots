@@ -110,6 +110,46 @@ test("a device not linked yet opens a pasted pairing link", async ({ page, brows
   await phone.context().close();
 });
 
+/** The link of a device not updated yet, which opens with ABCD-EFGH. */
+function formerLink(access: object): string {
+  const plain = { token: "good-token", exp: Date.now() + 60_000, ...access };
+  const bytes = sealPairing("ABCDEFGH", new TextEncoder().encode(JSON.stringify(plain)));
+  return `./#pair=${Buffer.from(bytes).toString("base64url")}`;
+}
+
+test("a device that syncs is asked before the copy of an old one goes to its storage", async ({
+  page,
+  browser,
+}) => {
+  const github = fakeGithub();
+  const { url, code } = await showQr(page, github);
+  const phone = await phoneOn(browser, github);
+  await phone.goto(url);
+  await phone.getByLabel("Pairing code").fill(code);
+  await phone.getByRole("button", { name: "Link this device" }).click();
+  await expect(phone.getByText("Linked: your places are here")).toBeVisible();
+
+  const remote: Remote = { calls: [], content: former("gist").remote };
+  await phone.context().unrouteAll();
+  await serveFormer(phone.context(), remote);
+  await phone.goto(formerLink({}));
+  await phone.reload();
+  await phone.goto("./");
+  await phone.goto(formerLink({}));
+  await phone.getByLabel("Pairing code").fill("ABCD-EFGH");
+  await phone.getByRole("button", { name: "Continue" }).click();
+  await expect(phone.getByText("That device has an old version")).toBeVisible();
+  await expect(phone.getByText("go to GitHub too")).toBeVisible();
+  const read = () => remote.calls.filter((call) => call.startsWith("GET /gists"));
+  expect(read()).toEqual([]);
+  await phone.getByRole("button", { name: "Bring in its places" }).click();
+  await expect(phone.getByRole("heading", { name: "Your own storage" })).toBeVisible();
+  expect(read()).not.toEqual([]);
+  await phone.goto("./#/");
+  await expect(phone.locator(".place-row")).toHaveCount(3);
+  await phone.context().close();
+});
+
 for (const [name, access] of [
   ["a gist", {}],
   [
@@ -125,9 +165,7 @@ for (const [name, access] of [
     const remote: Remote = { calls: [], content: former("gist").remote };
     const phone = await newDevice(browser, (context) => serveFormer(context, remote));
     const backup = { owner: "tester", repo: "notes", branch: "main", path: "spots.json" };
-    const plain = { token: "good-token", exp: Date.now() + 60_000, ...access, backup };
-    const bytes = sealPairing("ABCDEFGH", new TextEncoder().encode(JSON.stringify(plain)));
-    await phone.goto(`./#pair=${Buffer.from(bytes).toString("base64url")}`);
+    await phone.goto(formerLink({ ...access, backup }));
     await phone.getByLabel("Pairing code").fill("ABCD-EFGH");
     await phone.getByRole("button", { name: "Link this device" }).click();
     await expect(phone.getByRole("heading", { name: "Your own storage" })).toBeVisible();

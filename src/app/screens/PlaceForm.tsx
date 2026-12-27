@@ -203,9 +203,11 @@ function PlaceForm({ id, initial, from }: { id?: string; initial: Form; from?: P
     } else {
       const all = { ...fields, url: url || undefined, rating: f.rating };
       const here = doc.value.places[id];
-      // Deleted meanwhile on another device: saving it here means it is wanted.
-      if (here?.deletedAt !== undefined) updatePlace(id, { ...all, deletedAt: undefined });
-      else if (here && opened.current) {
+      // Deleted meanwhile on another device: saving it here means it is wanted, as it was opened.
+      if (gone && opened.current) {
+        const { url: _url, rating: _rating, ...was } = opened.current;
+        restorePlace({ ...was, ...fields });
+      } else if (here && opened.current) {
         const changes = changesOf(opened.current, all as Partial<Place>, here);
         if (Object.keys(changes).length > 0) updatePlace(id, changes);
       }
@@ -469,7 +471,7 @@ function PlaceForm({ id, initial, from }: { id?: string; initial: Form; from?: P
         <Icon name="check" size={18} />
         {isNew ? tr(l("Pin it", "Épingler")) : tr(l("Save", "Enregistrer"))}
       </button>
-      {!isNew && (
+      {!isNew && !gone && (
         <button type="button" class="btn danger block" onClick={remove}>
           <Icon name="trash" size={18} />
           {tr(l("Delete this place", "Supprimer ce lieu"))}

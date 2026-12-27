@@ -323,6 +323,7 @@ test("a form being filled in keeps what is typed, and undoes nothing of the othe
   await sync(phone);
   const computer = await another(browser, github, code);
 
+  const original = await place(phone);
   // Syncs from a second tab, so that the form of the first one stays open.
   const tab = await phone.context().newPage();
   await tab.goto("./");
@@ -355,9 +356,12 @@ test("a form being filled in keeps what is typed, and undoes nothing of the othe
   await sync(tab);
   await expect(phone.getByText("This place was deleted on another device")).toBeVisible();
   await expect(phone.getByLabel("Note")).toHaveValue("Closed on Monday");
+  await expect(phone.getByRole("button", { name: "Delete this place" })).toHaveCount(0);
   expect(await place(phone)).toBeUndefined();
   await save(phone);
   await expect.poll(async () => (await place(phone))?.note).toBe("Closed on Monday");
+  const { createdAt, source } = original ?? {};
+  expect(await place(phone)).toMatchObject({ createdAt, source });
   await sync(tab);
   await sync(computer);
   expect((await place(computer))?.note).toBe("Closed on Monday");
@@ -471,9 +475,7 @@ test("a place of a later version is left as it is, and told", async ({ browser }
   await sync(later);
 
   await sync(phone);
-  await expect(
-    phone.getByText("One item of your storage comes from a later version"),
-  ).toBeVisible();
+  await expect(phone.getByText("One item comes from a later version")).toBeVisible();
   expect((await place(phone))?.state).toBe("try");
   // The rest still syncs, and that place goes back to no one.
   await phone.goto("./#/");
@@ -483,4 +485,99 @@ test("a place of a later version is left as it is, and told", async ({ browser }
   expect(await place(later, "Le Syndicat")).toBeDefined();
   expect((await place(later))?.state).toBe("wishlist");
   await close(phone, later);
+});
+
+test("what a later version stored here is neither shortened nor sent by this one", async ({
+  browser,
+}) => {
+  const github = fakeGithub();
+  const { page: phone, code } = await first(browser, github);
+  const computer = await another(browser, github, code);
+  // That version ran in this browser, and the page of before is opened again.
+  await phone.goto("./robots.txt");
+  await phone.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open("spots", 1);
+        open.onsuccess = () => {
+          const store = open.result.transaction("notebook", "readwrite").objectStore("notebook");
+          const get = store.get("doc");
+          get.onsuccess = () => {
+            const doc = JSON.parse(get.result);
+            for (const p of Object.values<Record<string, unknown>>(doc.places))
+              Object.assign(p, { state: "wishlist", opensAt: "9:00", updatedAt: Date.now() });
+            doc.routes = { r: { id: "r" } };
+            store.put(JSON.stringify(doc), "doc").onsuccess = () => {
+              open.result.close();
+              resolve();
+            };
+          };
+        };
+      }),
+  );
+  const later = { state: "wishlist", opensAt: "9:00" };
+  await phone.goto("./");
+  await expect(rows(phone)).toHaveCount(1);
+  await edit(phone);
+  await phone.getByLabel("Note").fill("Ask for the terrace");
+  await save(phone);
+  await expect.poll(async () => (await place(phone))?.note).toBe("Ask for the terrace");
+  expect(await place(phone)).toMatchObject(later);
+  expect(await stored(phone)).toMatchObject({ routes: { r: { id: "r" } } });
+
+  await sync(phone);
+  await expect(phone.getByText("comes from a later version")).toBeVisible();
+  await phone.goto("./#/");
+  await pinBySearch(phone, "syndicat", /Le Syndicat/);
+  await sync(phone);
+  await sync(computer);
+  expect(await place(computer, "Le Syndicat")).toBeDefined();
+  expect(await place(computer)).toMatchObject({ state: "try", note: "" });
+  expect(await place(phone)).toMatchObject(later);
+  await close(phone, computer);
+});
+
+test("a tab that missed a change does not undo it with its own", async ({ browser }) => {
+  const page = await newDevice(browser, async () => {});
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  const deaf = await page.context().newPage();
+  await deaf.addInitScript(() => {
+    BroadcastChannel.prototype.addEventListener = () => {};
+  });
+  await deaf.goto("./");
+  await edit(deaf);
+  await deaf.getByLabel("Note").fill("Ask for the terrace");
+  await edit(page);
+  await page.getByLabel("Address").fill("20 Rue Alibert");
+  await save(page);
+  await expect.poll(async () => (await place(page))?.address).toBe("20 Rue Alibert");
+  await save(deaf);
+  await expect.poll(async () => (await place(page))?.note).toBe("Ask for the terrace");
+  expect((await place(page))?.address).toBe("20 Rue Alibert");
+  // It holds the change now, and its next one does not undo it either.
+  await edit(deaf);
+  await expect(deaf.getByLabel("Address")).toHaveValue("20 Rue Alibert");
+  await deaf.getByRole("button", { name: "Visited" }).click();
+  await save(deaf);
+  await expect
+    .poll(() => place(page))
+    .toMatchObject({ state: "visited", address: "20 Rue Alibert", note: "Ask for the terrace" });
+  await close(page);
+});
+
+test("a setup that failed is not told as on", async ({ browser }) => {
+  const github = fakeGithub();
+  const page = await newDevice(browser, (context) => serveGithub(context, github));
+  await page.goto("./");
+  await pinBySearch(page, "petit cambodge", /Le Petit Cambodge/);
+  github.fail = (method) => (method === "PUT" ? 500 : undefined);
+  await openPanel(page);
+  await connectGithub(page);
+  await expect(panel(page).getByRole("alert")).not.toBeEmpty({ timeout: 30_000 });
+  await page.goto("./#/menu");
+  await expect(page.getByText("Setup not finished")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Setup not finished")).toBeVisible();
+  await close(page);
 });

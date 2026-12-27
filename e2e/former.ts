@@ -91,6 +91,8 @@ export interface Remote {
   isPublic?: boolean;
   /** Answers with this instead: a refusal, an outage, or nothing at all. */
   fail?: number | "offline" | undefined;
+  /** The answer waits for this. */
+  hold?: Promise<void>;
 }
 
 /** Everything of api.github.com the version before this one used, but for the writes. */
@@ -100,6 +102,7 @@ export async function serveFormer(context: BrowserContext, remote: Remote): Prom
     const path = decodeURIComponent(new URL(request.url()).pathname);
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204 });
     remote.calls.push(`${request.method()} ${path}`);
+    await remote.hold;
     if (remote.fail === "offline") return route.abort();
     if (remote.fail) return route.fulfill({ status: remote.fail, json: {} });
     if (request.headers().authorization !== "Bearer good-token")

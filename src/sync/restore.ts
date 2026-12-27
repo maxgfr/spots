@@ -1,5 +1,5 @@
 /** A backup file of a former version, brought back into the notebook. */
-import { parseBackup } from "../import/backup";
+import { isWhole, parseBackup } from "../import/backup";
 import { alive } from "../store/model";
 import { restoreIn, stored } from "../store/store";
 
@@ -7,6 +7,8 @@ export interface ImportCounts {
   places: number;
   lists: number;
   tags: number;
+  /** Everything in the file could be read. */
+  whole: boolean;
 }
 
 /**
@@ -22,5 +24,6 @@ export async function restoreFile(text: string): Promise<ImportCounts | null> {
     places: alive(backup.places).length,
     lists: alive(backup.lists).length,
     tags: alive(backup.tags).length,
+    whole: isWhole(text, backup),
   };
 }

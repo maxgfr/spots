@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { type Doc, emptyDoc, type Place, type Tag, tombstone } from "../store/model";
+import { normalizeDoc } from "../store/merge";
+import {
+  type Doc,
+  emptyDoc,
+  formerDeletion,
+  type Place,
+  type Tag,
+  tombstone,
+} from "../store/model";
 import { eraseAll } from "../store/reset";
-import { starterDoc } from "../store/store";
+import { starterDoc } from "../store/starter";
 import { dateOf, isReadable, labelOf, mergeRecord, recordIn, toRecords } from "./records";
 
 const place = (over: Partial<Place> = {}): Place => ({
@@ -43,6 +51,17 @@ describe("the records of a notebook", () => {
     const gone = tombstone(food, 5, 5);
     expect(recordIn(docOf({ tags: { [food.id]: renamed } }), FOOD)).toEqual(renamed);
     expect(recordIn(docOf({ tags: { [food.id]: gone } }), FOOD)).toEqual(gone);
+  });
+
+  test("a deletion of the former sync is one too, with its date", () => {
+    const gone = formerDeletion(tombstone(place(), 20, 20));
+    const doc = docOf({ places: { a: gone } });
+    expect(recordIn(doc, KEY)).toEqual(gone);
+    expect(isReadable(KEY, gone)).toBe(true);
+    // As a version before this one reads it back.
+    expect(normalizeDoc(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
+    expect(formerDeletion(gone)).toEqual(gone);
+    expect(formerDeletion(place())).toEqual(place());
   });
 
   test("one that this version would not keep whole is not readable", () => {
@@ -91,6 +110,28 @@ describe("one place edited on two devices", () => {
     ).toMatchObject({ tagIds: ["late", "ramen"], listIds: ["friends", "paris"] });
   });
 
+  test("keeps the order of the tags, the first of which is the main one", () => {
+    const both = { tagIds: ["food", "coffee"] };
+    const [mine, theirs] = [
+      place({ tagIds: ["coffee", "food"], updatedAt: 20 }),
+      place({ ...both, note: "Terrace", updatedAt: 30 }),
+    ];
+    const was = place(both);
+    // Coffee was added before Food was, on a place that had Food alone.
+    const alone = place({ tagIds: ["food"] });
+    const noted = place({ tagIds: ["food"], note: "Terrace", updatedAt: 30 });
+    for (const [b, m, t] of [
+      [was, mine, theirs],
+      [was, theirs, mine],
+      [alone, mine, noted],
+      [alone, noted, mine],
+    ] as const)
+      expect(mergeRecord(KEY, b, m, t)).toMatchObject({
+        tagIds: ["coffee", "food"],
+        note: "Terrace",
+      });
+  });
+
   test("decides nothing when both changed the same thing", () => {
     expect(merge({ note: "Terrace" }, { note: "Closed on Monday" })).toBeUndefined();
     // A position is one thing: half of each would be a third place.
@@ -101,12 +142,25 @@ describe("one place edited on two devices", () => {
     expect(merge({ note: "Terrace" }, { note: "Terrace" })?.updatedAt).toBe(30);
   });
 
-  test("without a version in common, the later one holds only for edits of the former sync", () => {
+  test("without a version in common, neither is lost: the other is set aside", () => {
     const [m, t] = [place({ note: "A", updatedAt: 20 }), place({ note: "B", updatedAt: 30 })];
     expect(mergeRecord(KEY, undefined, m, t)).toBeUndefined();
-    expect(mergeRecord(KEY, undefined, m, t, 15)).toBeUndefined();
-    expect(mergeRecord(KEY, undefined, m, t, 25)).toEqual(t);
-    expect(mergeRecord(KEY, undefined, t, m, 25)).toEqual(t);
+    expect(mergeRecord(KEY, undefined, t, m)).toBeUndefined();
+  });
+
+  test("a deletion of the former sync holds until a later edit, or a restoration", () => {
+    const gone = formerDeletion(tombstone(place(), 20, 20));
+    const [before, after] = [place(), place({ note: "Back", updatedAt: 30 })];
+    for (const [m, t] of [
+      [gone, before],
+      [before, gone],
+    ] as const)
+      expect(mergeRecord(KEY, undefined, m, t)).toEqual(gone);
+    for (const [m, t] of [
+      [gone, after],
+      [after, gone],
+    ] as const)
+      expect(mergeRecord(KEY, undefined, m, t)).toEqual(after);
   });
 
   test("one from a later version is left alone", () => {
@@ -134,5 +188,11 @@ describe("a starter tag on two devices", () => {
     const later = tombstone(food, 12, 12);
     expect(mergeRecord(FOOD, undefined, gone, later)).toEqual(later);
     expect(mergeRecord(FOOD, food, gone, renamed)).toEqual({ ...renamed, updatedAt: 10 });
+    // Nobody had touched it, so there is no version in common but the one the app makes.
+    expect(mergeRecord(FOOD, undefined, gone, renamed)).toEqual({ ...renamed, updatedAt: 10 });
+    expect(mergeRecord(FOOD, undefined, renamed, gone)).toEqual({ ...renamed, updatedAt: 10 });
+    // Deleted in the former sync, where the later one held.
+    const former = formerDeletion(gone);
+    expect(mergeRecord(FOOD, undefined, former, renamed)).toEqual(former);
   });
 });

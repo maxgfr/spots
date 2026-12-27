@@ -5,7 +5,8 @@
  * The erase is this device's alone: it leaves the sync first (see the menu).
  */
 import { merge } from "./merge";
-import { type Doc, type Entry, stampAfter, tombstone } from "./model";
+import { type Doc, type Entry, stampAfter, type Tag, tombstone } from "./model";
+import { isAsMade } from "./starter";
 
 function tombstones<T extends Entry>(records: Record<string, T>, now: number): Record<string, T> {
   const out: Record<string, T> = {};
@@ -69,14 +70,21 @@ function undelete<T extends Entry>(
 /**
  * A backup brought in by hand. The newer edit of a record wins, as in a sync, but a record the
  * backup holds and that was deleted here since comes back: it is what one opens a backup for,
- * the more so after erasing everything.
+ * the more so after erasing everything. The starter tags that came back then are nobody's choice:
+ * those of the backup take their place, or leave it empty.
  */
 export function restoreBackup(current: Doc, backup: Doc, now: number): Doc {
   const merged = merge(current, backup);
+  const tags = undelete(merged.tags, backup.tags, now);
+  for (const [id, was] of Object.entries(backup.tags)) {
+    const here: Tag | undefined = current.tags[id];
+    if (here && isAsMade(here) && was.updatedAt > 0 && !isAsMade(was))
+      tags[id] = { ...was, updatedAt: stampAfter(here, now) };
+  }
   return {
     version: 1,
     places: undelete(merged.places, backup.places, now),
-    tags: undelete(merged.tags, backup.tags, now),
+    tags,
     lists: undelete(merged.lists, backup.lists, now),
   };
 }

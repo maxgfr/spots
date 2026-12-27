@@ -6,7 +6,7 @@ import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fmt, l, lang, locale, plural, tr } from "../../i18n";
 import { dropSetAside, setAside } from "../../store/store";
-import { sync, syncStatus } from "../../sync/switch";
+import { sync, syncLoaded, syncStatus } from "../../sync/switch";
 import { Icon } from "../../ui/icons";
 import { downloadText, ScreenHead, toast } from "../../ui/ui";
 import { requestSnap } from "../Sheet";
@@ -18,9 +18,11 @@ import { Moved } from "./Moved";
 export function syncLabel(): string {
   const s = syncStatus.value;
   if (!s) {
-    return sync.isSetUp()
-      ? tr(l("On", "Activé"))
-      : tr(l("Off: only on this device", "Désactivé : seulement sur cet appareil"));
+    if (!sync.isSetUp())
+      return tr(l("Off: only on this device", "Désactivé : seulement sur cet appareil"));
+    return syncLoaded.value
+      ? tr(l("Setup not finished", "Configuration à terminer"))
+      : tr(l("On", "Activé"));
   }
   if (s.state === "syncing") return tr(l("Syncing…", "Synchronisation…"));
   if (s.state === "question") return tr(l("Waiting for your answer", "Attend ta réponse"));
@@ -125,12 +127,12 @@ export function Sync() {
           {plural(
             left,
             l(
-              "One item of your storage comes from a later version of spots: it was left as it is. Reload the page to get that version.",
-              "Un élément de ton stockage vient d'une version plus récente de spots : il a été laissé tel quel. Recharge la page pour avoir cette version.",
+              "One item comes from a later version of spots: it was left as it is, and is not synced here. Reload the page to get that version.",
+              "Un élément vient d'une version plus récente de spots : il a été laissé tel quel, et n'est pas synchronisé ici. Recharge la page pour avoir cette version.",
             ),
             l(
-              `${left} items of your storage come from a later version of spots: they were left as they are. Reload the page to get that version.`,
-              `${left} éléments de ton stockage viennent d'une version plus récente de spots : ils ont été laissés tels quels. Recharge la page pour avoir cette version.`,
+              `${left} items come from a later version of spots: they were left as they are, and are not synced here. Reload the page to get that version.`,
+              `${left} éléments viennent d'une version plus récente de spots : ils ont été laissés tels quels, et ne sont pas synchronisés ici. Recharge la page pour avoir cette version.`,
             ),
           )}
         </p>

@@ -15,7 +15,7 @@ import {
   storageError,
   undoReset,
 } from "../../store/store";
-import { rememberErasure } from "../../sync/moved";
+import { giveUpFormer, waiting } from "../../sync/former";
 import { sync } from "../../sync/switch";
 import { Icon, type IconName } from "../../ui/icons";
 import { ScreenHead, toast } from "../../ui/ui";
@@ -51,13 +51,14 @@ function Reset() {
     try {
       // The safety copies of the sync hold what is being erased, whether it is on or not.
       await sync.forget();
+      // Nor does what is left to read of the former sync come back after it.
+      await giveUpFormer();
     } catch {
       setRefused(true);
       return;
     } finally {
       setBusy(false);
     }
-    rememberErasure();
     const before = resetNotebook();
     void dropSetAside().catch(() => {});
     setAsking(false);
@@ -92,6 +93,16 @@ function Reset() {
                 l(
                   "This device stops syncing, and only its own copy is erased. The one on your storage stays, and so do your other devices: get your setup code first if you want to connect it again.",
                   "Cet appareil arrête de se synchroniser, et seule sa copie est effacée. Celle de ton stockage reste, comme tes autres appareils : récupère d'abord ton code de configuration si tu veux le reconnecter.",
+                ),
+              )}
+            </p>
+          )}
+          {waiting.value && (
+            <p class="small" style={{ margin: 0 }}>
+              {tr(
+                l(
+                  "The file of your former sync stays on GitHub. This device forgets it without reading it.",
+                  "Le fichier de ton ancienne sync reste sur GitHub. Cet appareil l'oublie sans le lire.",
                 ),
               )}
             </p>

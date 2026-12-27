@@ -101,7 +101,18 @@ function Copy({
     setBusy(true);
     setError(null);
     try {
-      const { places, lists } = await bringBack();
+      const { places, lists, whole } = await bringBack();
+      if (!whole) {
+        // It stays remembered: only its owner can tell whether the rest is worth the trouble.
+        return setError(
+          tr(
+            l(
+              "A part of the copy could not be read: it is damaged. The rest was brought back.",
+              "Une partie de la copie n'a pas pu être lue : elle est abîmée. Le reste a été récupéré.",
+            ),
+          ),
+        );
+      }
       toast(
         fmt(
           l(

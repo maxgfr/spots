@@ -154,8 +154,8 @@ function FirstVisit() {
       <p class="muted" style={{ margin: 0 }}>
         {tr(
           l(
-            "Pin the places you love or want to try. They stay in this browser: no account, and nothing leaves it unless you set up your own storage. It is then encrypted first.",
-            "Épingle les lieux que tu aimes ou que tu veux tester. Ils restent dans ce navigateur : pas de compte, et rien n'en sort sauf si tu configures ton propre stockage. C'est alors chiffré d'abord.",
+            "Pin the places you love or want to try. They stay in this browser: no account, and nothing is synced unless you set up your own storage, where they go encrypted. If you use the optional AI, your questions and places go to the provider you choose.",
+            "Épingle les lieux que tu aimes ou que tu veux tester. Ils restent dans ce navigateur : pas de compte, et rien n'est synchronisé sauf si tu configures ton propre stockage, où ils partent chiffrés. Si tu utilises l'IA, facultative, tes questions et tes lieux vont au fournisseur que tu choisis.",
           ),
         )}
       </p>

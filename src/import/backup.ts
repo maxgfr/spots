@@ -4,7 +4,7 @@
  * normalizeDoc, since the file may have been edited by hand or come from elsewhere.
  */
 
-import { isBareDoc, normalizeDoc } from "../store/merge";
+import { holdsAll, isBareDoc, normalizeDoc } from "../store/merge";
 import type { Doc } from "../store/model";
 
 export interface Backup {
@@ -50,4 +50,10 @@ export function parseBackup(text: string): Doc | null {
     return normalizeDoc(envelope.doc);
   }
   return normalizeDoc(raw);
+}
+
+/** Whether every record of a file that was read, one way or the other, is in what came out of it. */
+export function isWhole(text: string, read: Doc): boolean {
+  const raw = parseJson(text) as { doc?: unknown } | null;
+  return holdsAll(read, raw?.doc ?? raw);
 }

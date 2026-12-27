@@ -102,6 +102,19 @@ export function tombstone<T extends Entry>(record: T, deletedAt: number, updated
   return { id: record.id, ...blank, createdAt: updatedAt, updatedAt, deletedAt } as unknown as T;
 }
 
+/**
+ * A deletion made in the former sync, kept with its date by every device that shares the notebook:
+ * one that joins with an older copy would bring the record back. It is told by the half millisecond
+ * of its `deletedAt`, a number like any other for the versions before.
+ */
+export function formerDeletion<T extends Entry>(record: T): T {
+  const { deletedAt } = record;
+  return deletedAt === undefined ? record : { ...record, deletedAt: Math.floor(deletedAt) + 0.5 };
+}
+
+export const isFormerDeletion = ({ deletedAt }: Entry): boolean =>
+  deletedAt !== undefined && !Number.isInteger(deletedAt);
+
 export function newId(): string {
   return crypto.randomUUID();
 }

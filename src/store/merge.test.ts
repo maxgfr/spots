@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { holdsAll, merge, normalizeDoc, normalizeRating, sameDoc } from "./merge";
+import {
+  holdsAll,
+  merge,
+  mergeEdits,
+  normalizeDoc,
+  normalizeRating,
+  sameDoc,
+  unknownIn,
+  withUnknown,
+} from "./merge";
 import type { Doc, Place, Tag } from "./model";
-import { emptyDoc } from "./model";
+import { emptyDoc, tombstone } from "./model";
 
 function place(id: string, updatedAt: number, extra: Partial<Place> = {}): Place {
   return {
@@ -146,6 +155,88 @@ describe("holdsAll", () => {
     const read = normalizeDoc(damaged);
     expect(read && holdsAll(read, damaged)).toBe(false);
     expect(read && holdsAll(read, null)).toBe(false);
+  });
+});
+
+describe("what a later version stored", () => {
+  const raw = {
+    version: 1,
+    places: {
+      a: { ...place("a", 5), state: "wishlist", opensAt: "9:00" },
+      b: { ...place("b", 5), source: "camera" },
+      c: place("c", 5),
+    },
+    tags: {},
+    lists: {},
+    routes: { r: { id: "r" } },
+  };
+  const read = normalizeDoc(raw) as Doc;
+  const unknown = unknownIn(raw, read);
+
+  test("is told from what this one keeps whole, or cleans up", () => {
+    expect([...unknown.records.keys()]).toEqual(["places/a", "places/b"]);
+    const legacy = {
+      version: 1,
+      places: {
+        // What this version makes of its own: nothing is lost that it knows how to use.
+        a: { ...place("a", 5), url: "geo:1,2", rating: 4.3, tagIds: ["t", "t"], lat: 91 },
+        // Deleted by an earlier version, which kept all of it.
+        b: { ...place("b", 5), deletedAt: 5, state: "visited" },
+      },
+      tags: { t: { id: "t", name: "Ramen", color: "rose", icon: "pin", updatedAt: 1 } },
+    };
+    const none = unknownIn(legacy, normalizeDoc(legacy) as Doc);
+    expect(none.records.size).toBe(0);
+    expect(none.rest).toEqual({});
+  });
+
+  test("goes back as it was, under what is changed here", () => {
+    expect(JSON.parse(JSON.stringify(withUnknown(read, unknown)))).toEqual(raw);
+    const a = { ...(read.places.a as Place), note: "Terrace", updatedAt: 9 };
+    const { b: _gone, ...rest } = read.places;
+    const back = withUnknown({ ...read, places: { ...rest, a } }, unknown) as unknown as typeof raw;
+    expect(back.places.a).toEqual({ ...raw.places.a, note: "Terrace", updatedAt: 9 });
+    expect(back.places.b).toBeUndefined();
+    expect(back.routes).toEqual(raw.routes);
+    // The state is chosen anew here: that is one this version knows.
+    const chosen = { ...(read.places.a as Place), state: "visited" as const };
+    expect(withUnknown({ ...read, places: { a: chosen } }, unknown).places.a?.state).toBe(
+      "visited",
+    );
+    // A deletion leaves nothing of it.
+    const gone = tombstone(read.places.a as Place, 9, 9);
+    expect(withUnknown({ ...read, places: { a: gone } }, unknown).places.a).toEqual(gone);
+  });
+});
+
+describe("mergeEdits", () => {
+  const base = docOf(place("a", 1), place("b", 1), place("c", 1));
+
+  test("puts together what two tabs changed since the notebook they both knew", () => {
+    const mine = docOf(place("a", 9, { note: "Terrace" }), place("b", 1), place("c", 7));
+    const other = docOf(
+      place("a", 5, { address: "Rue Alibert", lat: 48.9 }),
+      place("b", 5, { name: "New" }),
+      tombstone(place("c", 1), 8, 8),
+    );
+    const out = mergeEdits(base, mine, other);
+    expect(out.places.a).toEqual(
+      place("a", 10, { note: "Terrace", address: "Rue Alibert", lat: 48.9 }),
+    );
+    expect(out.places.b?.name).toBe("New");
+    expect(out.places.c?.deletedAt).toBe(8);
+    // The same field: the later one, as anywhere else.
+    const both = mergeEdits(
+      base,
+      docOf(place("a", 9, { note: "Mine", state: "visited" })),
+      docOf(place("a", 11, { note: "Other" })),
+    );
+    expect(both.places.a).toMatchObject({ note: "Other", state: "visited", updatedAt: 12 });
+  });
+
+  test("is the plain merge without that notebook", () => {
+    const [mine, other] = [docOf(place("a", 9)), docOf(place("a", 5, { note: "x" }))];
+    expect(mergeEdits(null, mine, other)).toEqual(merge(mine, other));
   });
 });
 

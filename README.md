@@ -26,7 +26,7 @@ No account, no server, no API key.
 - **Your own storage.** Optional: your notebook can also be kept on a storage of yours, encrypted
   on the device first, and shared between your devices: GitHub, GitLab, Codeberg, S3, WebDAV, or a
   folder of yours, synced by Google Drive or iCloud for example. A phone joins by scanning a QR
-  code.
+  code (except with a folder).
 - **AI, with your own provider.** Optional, through
   [llm-connect](https://github.com/maxgfr/llm-models/tree/main/packages/llm-connect) and
   [llm-models](https://github.com/maxgfr/llm-models): paste a friend's message or an article (or
@@ -66,16 +66,18 @@ both; when they changed the same thing, such as its note, the last version shows
 set aside whole, for you to put back. A deletion passes on to the other devices, unless the place was
 edited meanwhile.
 
-A second device joins with the setup code of the panel or, except for a folder, by scanning the QR
-code under _Link a phone_. The QR link carries that setup code in its fragment (never sent to a
-server), encrypted with XChaCha20-Poly1305 under a key derived with Argon2id from the one-time
-8-character code shown beside it, all through [pqbox](https://github.com/maxgfr/pqbox); it stops
-opening in the app after ten minutes. Someone who gets the link without the code would have to
-try up to 31⁸ (about 8.5 × 10¹¹) codes, each costing an Argon2id run with 64 MiB of memory; the
-ten-minute limit is checked by the app, so it does not slow such an offline attempt.
+A second device joins by scanning the QR code under _Link a phone_, or with the setup code of the
+panel. With a folder there is no QR code, and the setup code holds the key alone: the second device
+also needs the folder itself, synced there by its own program, and chooses it. The QR link carries
+that setup code in its fragment (never sent to a server), encrypted with XChaCha20-Poly1305 under a
+key derived with Argon2id from the one-time 8-character code shown beside it, all through
+[pqbox](https://github.com/maxgfr/pqbox); it stops opening in the app after ten minutes. Someone who
+gets the link without the code would have to try up to 31⁸ (about 8.5 × 10¹¹) codes, each costing an
+Argon2id run with 64 MiB of memory; the ten-minute limit is checked by the app, so it does not slow
+such an offline attempt.
 
-The setup code opens the storage and what is kept there: treat it as a password. Keep it somewhere
-safe too, since nobody can recover the key it holds.
+The setup code gives access to the storage and to what is kept there: treat it as a password. Keep
+it somewhere safe too, since nobody can recover the key it holds.
 
 ### Coming from the former GitHub sync
 

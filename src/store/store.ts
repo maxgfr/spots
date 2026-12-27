@@ -11,9 +11,18 @@
  * when IndexedDB refuses a write (see stash.ts).
  */
 import { computed, effect, signal } from "@preact/signals";
-import { l, tr } from "../i18n";
 import { sync } from "../sync/switch";
-import { holdsAll, merge, normalizeDoc, sameDoc } from "./merge";
+import {
+  holdsAll,
+  merge,
+  mergeEdits,
+  normalizeDoc,
+  sameDoc,
+  type Unknown,
+  unknownIn,
+  withFormerDeletions,
+  withUnknown,
+} from "./merge";
 import {
   alive,
   type Doc,
@@ -28,6 +37,7 @@ import {
   tombstone,
 } from "./model";
 import { eraseAll, restoreBackup, undoErase } from "./reset";
+import { starterDoc } from "./starter";
 import { type Copy, joinCopies, readCopy, Stash, writeCopy } from "./stash";
 
 const DB_NAME = "spots";
@@ -35,39 +45,6 @@ const STORE = "notebook";
 const ID = "doc";
 /** What was found in place of a notebook, or of a part of one, and could not be read. */
 const UNREADABLE = "unreadable";
-
-/**
- * The tags a new notebook starts with. Fixed ids and a zero timestamp, so two
- * devices that each start a notebook and then sync end up with one set, and any
- * edit wins over the default.
- */
-export const STARTER_TAGS: {
-  id: string;
-  name: ReturnType<typeof l>;
-  color: TagColor;
-  icon: string;
-}[] = [
-  { id: "starter-food", name: l("Food", "Resto"), color: "vermilion", icon: "utensils" },
-  { id: "starter-coffee", name: l("Coffee", "Café"), color: "green", icon: "coffee" },
-  { id: "starter-drinks", name: l("Drinks", "Bar"), color: "plum", icon: "wine" },
-  { id: "starter-shops", name: l("Shops", "Boutique"), color: "mustard", icon: "shop" },
-  { id: "starter-see", name: l("To see", "À voir"), color: "cobalt", icon: "landmark" },
-];
-
-export function starterDoc(): Doc {
-  const doc = emptyDoc();
-  for (const t of STARTER_TAGS) {
-    doc.tags[t.id] = {
-      id: t.id,
-      name: tr(t.name),
-      color: t.color,
-      icon: t.icon,
-      createdAt: 0,
-      updatedAt: 0,
-    };
-  }
-  return doc;
-}
 
 /** localStorage, whose very access may throw (blocked by the browser): then it holds nothing. */
 const stash = new Stash({
@@ -128,6 +105,8 @@ const channel =
   typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spots-notebook");
 /** The notebook as this tab last stored it: anything else found there came from another tab. */
 let lastWritten = "";
+/** What a later version left in the stored notebook: it goes back there, whatever this tab stores. */
+let unknown: Unknown = { rest: {}, records: new Map() };
 /** IndexedDB refused the last write: the notebook is in localStorage, which only this device reads. */
 let onlyStashed = false;
 let loaded = false;
@@ -150,10 +129,21 @@ function readWhole(json: string, read: Doc | null): read is Doc {
   return read !== null && holdsAll(read, JSON.parse(json));
 }
 
-/** `mine` joined with the stored notebook, which has its own starter tags (or none). */
+/** Takes note of what is stored there, beside what this version reads of it. */
+function learn(json: string, read: Doc): void {
+  unknown = unknownIn(JSON.parse(json), read);
+}
+
+/**
+ * `mine` joined with the stored notebook, which has its own starter tags (or none). Another tab may
+ * have written there without this one hearing of it: a record both changed since keeps both edits.
+ */
 function join(mine: Doc, stored: Doc): Doc {
+  if (lastWritten) return mergeEdits(parse(lastWritten), mine, stored);
   return joinCopies({ doc: mine, early }, { doc: stored, early: false }).doc;
 }
+
+const toJson = (d: Doc): string => JSON.stringify(withUnknown(d, unknown));
 
 /** Takes in what another tab holds. Nothing changes, and nothing is stored, when it is known. */
 function take(other: Copy): void {
@@ -165,49 +155,59 @@ function take(other: Copy): void {
 /**
  * Stores the notebook, joined in the same transaction with what is stored when this tab did not
  * write it: another tab's work, or a notebook that could not be read when the page opened, must
- * not be overwritten. Resolves to that other notebook, if any.
+ * not be overwritten. Resolves to both joined, if there was any.
  */
 async function store(d: Doc): Promise<Doc | null> {
-  let other: Doc | null = null;
-  let json = JSON.stringify(d);
+  let both: Doc | null = null;
+  let json = toJson(d);
   await idb("readwrite", (s) => {
     const get = s.get(ID);
     get.onsuccess = () => {
       const raw: unknown = get.result;
       if (typeof raw === "string" && raw !== lastWritten) {
-        other = parse(raw);
+        const other = parse(raw);
         // Written by a later version, or damaged: set aside rather than lost.
         if (!readWhole(raw, other)) s.put(raw, UNREADABLE);
-        if (other) json = JSON.stringify(join(d, other));
+        if (other) {
+          learn(raw, other);
+          both = join(d, other);
+          json = toJson(both);
+        }
       }
       s.put(json, ID);
     };
     return get;
   });
   lastWritten = json;
-  return other;
+  return both;
 }
 
 /** Writes the notebook; false when the browser kept it nowhere. */
 async function write(d: Doc): Promise<boolean> {
-  if (JSON.stringify(d) !== lastWritten) {
+  if (toJson(d) !== lastWritten) {
+    let both: Doc | null;
     try {
-      const other = await store(d);
-      if (other) take({ doc: other, early: false });
+      both = await store(d);
+      if (both) {
+        // Over what was typed meanwhile, which comes from `d`.
+        const next = mergeEdits(d, doc.value, both);
+        early = false;
+        if (!sameDoc(next, doc.value)) doc.value = next;
+      }
     } catch (err) {
       onlyStashed = true;
       try {
-        take(stash.put({ doc: d, early }));
+        take(stash.put({ doc: withUnknown(d, unknown), early }));
       } catch {
         storageError.value = err instanceof Error ? err.message : String(err);
         return false;
       }
-      channel?.postMessage(writeCopy({ doc: d, early }));
+      channel?.postMessage(writeCopy({ doc: withUnknown(d, unknown), early }));
       if (pending === d) pending = null;
       storageError.value = null;
       return true;
     }
-    channel?.postMessage(writeCopy({ doc: d, early }));
+    channel?.postMessage(writeCopy({ doc: withUnknown(both ?? d, unknown), early }));
   }
   onlyStashed = false;
   // IndexedDB holds the notebook: the copy goes, or comes in first when another tab wrote it.
@@ -247,6 +247,7 @@ async function load(tries = 5): Promise<void> {
     const raw = await idb("readonly", (s) => s.get(ID));
     const stored = typeof raw === "string" ? parse(raw) : null;
     if (stored) {
+      learn(raw as string, stored);
       if (readWhole(raw as string, stored)) lastWritten = raw as string;
       take({ doc: stored, early: false });
     }
@@ -277,7 +278,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
     if (!pending) return;
     try {
-      stash.put({ doc: pending, early });
+      stash.put({ doc: withUnknown(pending, unknown), early });
     } catch {}
   });
   // Nothing could be stored: closing the page loses it, so the browser asks first.
@@ -301,14 +302,17 @@ export async function stored(): Promise<void> {
   if (pending || onlyStashed) throw new Error("This browser did not keep the notebook.");
 }
 
-/** The notebook as IndexedDB holds it. Rejects when it cannot tell all of what it held. */
-export async function readStored(): Promise<Doc> {
+/**
+ * The notebook as IndexedDB holds it, and the records there that a later version wrote and this one
+ * does not read whole (`collection/id`). Rejects when it cannot tell all of what it held.
+ */
+export async function readStored(): Promise<{ doc: Doc; unknown: string[] }> {
   await stored();
   if (await setAside()) throw new Error("A part of the notebook could not be read.");
   const raw = await idb("readonly", (s) => s.get(ID));
   const read = typeof raw === "string" ? parse(raw) : null;
   if (!read || !readWhole(raw, read)) throw new Error("The notebook could not be read.");
-  return read;
+  return { doc: read, unknown: [...unknownIn(JSON.parse(raw), read).records.keys()] };
 }
 
 /**
@@ -325,11 +329,13 @@ export async function changeStored(change: (here: Doc) => Doc | undefined): Prom
       const get = s.get(ID);
       get.onsuccess = () => {
         try {
-          const held = typeof get.result === "string" ? parse(get.result) : null;
+          const raw: unknown = get.result;
+          const held = typeof raw === "string" ? parse(raw) : null;
           if (!held) throw new Error("The notebook could not be read.");
+          if (raw !== lastWritten) learn(raw as string, held);
           next = change(join(doc.value, held));
           if (!next) return;
-          const json = JSON.stringify(next);
+          const json = toJson(next);
           s.put(json, ID);
           lastWritten = json;
           doc.value = next;
@@ -348,7 +354,7 @@ export async function changeStored(change: (here: Doc) => Doc | undefined): Prom
     }
     throw refused ?? err;
   }
-  if (next) channel?.postMessage(writeCopy({ doc: next, early: false }));
+  if (next) channel?.postMessage(toJson(next));
   return next !== undefined;
 }
 
@@ -404,22 +410,23 @@ export function addPlace(input: NewPlace): Place {
 
 /**
  * Changes some fields of a place; a field given as undefined is removed. One deleted meanwhile, here
- * or on another device, stays so unless the patch takes `deletedAt` away.
+ * or on another device, stays so.
  */
 export function updatePlace(
   id: string,
-  patch: { [K in keyof Omit<Place, "id" | "createdAt">]?: Place[K] | undefined },
+  patch: { [K in keyof Omit<Place, "id" | "createdAt" | "deletedAt">]?: Place[K] | undefined },
 ): void {
   const cur = doc.value.places[id];
-  if (!cur || (cur.deletedAt !== undefined && !("deletedAt" in patch))) return;
+  if (!cur || cur.deletedAt !== undefined) return;
   const next = { ...cur, ...patch, updatedAt: stampAfter(cur) } as Record<string, unknown>;
   for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
   commit({ ...doc.value, places: { ...doc.value.places, [id]: next as unknown as Place } });
 }
 
+/** Deletes a place, and gives it for an undo; undefined when it is deleted already. */
 export function deletePlace(id: string): Place | undefined {
   const cur = doc.value.places[id];
-  if (!cur) return undefined;
+  if (!cur || cur.deletedAt !== undefined) return undefined;
   commit({
     ...doc.value,
     places: { ...doc.value.places, [id]: tombstone(cur, Date.now(), stampAfter(cur)) },
@@ -526,6 +533,12 @@ export function replaceDoc(next: Doc): void {
 export function mergeIn(other: Doc): void {
   const merged = merge(doc.value, other);
   if (!sameDoc(merged, doc.value)) commit(merged);
+}
+
+/** What is deleted by now was so in the former sync, which no longer tells the other devices. */
+export function markFormerDeletions(): void {
+  const next = withFormerDeletions(doc.value);
+  if (!sameDoc(next, doc.value)) commit(next);
 }
 
 /** Erases every place, tag and list (the starter tags come back); gives the notebook before, for an undo. */

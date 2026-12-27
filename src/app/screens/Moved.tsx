@@ -34,6 +34,10 @@ export const FORMER_ERRORS: Record<FormerError, Text> = {
     "The file is not a notebook this version can read.",
     "Le fichier n'est pas un carnet que cette version sait lire.",
   ),
+  incomplete: l(
+    "A part of the file could not be read: it is damaged. The rest is on this device.",
+    "Une partie du fichier n'a pas pu être lue : elle est abîmée. Le reste est sur cet appareil.",
+  ),
   storage: l(
     "This browser did not store what it holds: its storage is full or blocked.",
     "Ce navigateur n'a pas enregistré son contenu : son stockage est plein ou bloqué.",

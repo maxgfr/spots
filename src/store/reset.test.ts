@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { merge } from "./merge";
-import { alive, type Doc, emptyDoc, type Place } from "./model";
+import { alive, type Doc, emptyDoc, type Place, type Tag, tombstone } from "./model";
 import { eraseAll, restoreBackup, undoErase } from "./reset";
+import { starterDoc } from "./starter";
 
 function sample(): Doc {
   const d = emptyDoc();
@@ -99,6 +100,29 @@ describe("restoreBackup", () => {
     const edited = sample();
     if (edited.places.p1) edited.places.p1 = { ...edited.places.p1, name: "Newer", updatedAt: 50 };
     expect(restoreBackup(edited, backup, 200).places.p1?.name).toBe("Newer");
+  });
+});
+
+describe("restoreBackup, after erasing everything", () => {
+  test("the starter tags that came back give way to those of the backup", () => {
+    const food = starterDoc().tags["starter-food"] as Tag;
+    const drinks = starterDoc().tags["starter-drinks"] as Tag;
+    const backup = starterDoc();
+    backup.tags[food.id] = { ...food, name: "Bistros", updatedAt: 5 };
+    backup.tags[drinks.id] = tombstone(drinks, 6, 6);
+    const erased = eraseAll(backup, 100, starterDoc());
+    const out = restoreBackup(erased, backup, 200);
+    expect(out.tags[food.id]).toMatchObject({ name: "Bistros", updatedAt: 200 });
+    expect(out.tags[drinks.id]?.deletedAt).toBe(6);
+    expect(out.tags["starter-see"]?.name).toBe("To see");
+    // It wins over the copy of another tab.
+    expect(merge(out, erased).tags[food.id]?.name).toBe("Bistros");
+    expect(merge(out, erased).tags[drinks.id]?.deletedAt).toBeDefined();
+
+    // Renamed here since: that is a choice too, and the later one.
+    const renamed = { ...food, name: "Eat", updatedAt: 150 };
+    const chosen = { ...erased, tags: { ...erased.tags, [food.id]: renamed } };
+    expect(restoreBackup(chosen, backup, 200).tags[food.id]?.name).toBe("Eat");
   });
 });
 

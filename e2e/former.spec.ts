@@ -232,25 +232,8 @@ test("the move ends on a storage of one's own, the old file left as it is", asyn
   await other.context().close();
 });
 
-test("a place deleted here before the move does not come back from a device that had it", async ({
-  browser,
-}) => {
-  const f = former("gist");
-  const remote: Remote = { calls: [], content: f.remote };
-  const github = fakeGithub();
-  // The first device sets the storage up with every place.
-  const first = await device(browser, f, remote);
-  await first.goto("./");
-  await expect(rows(first)).toHaveCount(3);
-  await expect.poll(() => hasToken(first)).toBe(false);
-  await serveGithub(first.context(), github);
-  await first.goto("./#/sync");
-  await first.getByRole("button", { name: "Set up your storage" }).click();
-  await connectGithub(first);
-  await expectConnected(first);
-  const code = await copySetupCode(first);
-
-  // This one had deleted "Le Petit Cambodge", offline, with the version before.
+/** The same device, where "Le Petit Cambodge" was deleted offline with the version before. */
+function withoutCambodge(f: Former): Former {
   const doc = notebookOf(f);
   const [id, was] = Object.entries(doc.places).find(([, p]) => p.name.includes("Cambodge")) ?? [];
   if (!id || !was) throw new Error("no such place");
@@ -258,30 +241,139 @@ test("a place deleted here before the move does not come back from a device that
   const blank = { name: "", address: "", lat: 0, lng: 0, note: "", tagIds: [], listIds: [] };
   doc.places[id] = { id, ...blank, state: "try", createdAt: at, updatedAt: at, deletedAt: at };
   const records: [string, string][] = [["doc", JSON.stringify(doc)]];
-  const second = await device(
-    browser,
-    {
-      ...f,
-      databases: { ...f.databases, spots: { version: 1, stores: { notebook: { records } } } },
-    },
-    remote,
-  );
-  await second.goto("./");
-  await expect(rows(second)).toHaveCount(2);
-  await expect.poll(() => hasToken(second)).toBe(false);
-  await serveGithub(second.context(), github);
-  await second.goto("./#/sync");
-  await second.getByRole("button", { name: "Set up your storage" }).click();
-  await enterSetupCode(second, code);
-  await expectConnected(second);
-  await second.goto("./#/");
-  await expect(rows(second)).toHaveCount(2);
+  return {
+    ...f,
+    databases: { ...f.databases, spots: { version: 1, stores: { notebook: { records } } } },
+  };
+}
 
-  await syncNow(first);
-  await first.goto("./#/");
-  await expect(rows(first)).toHaveCount(2);
-  await first.context().close();
-  await second.context().close();
+for (const deletedFirst of [true, false]) {
+  test(`a place deleted before the move does not come back, its device ${
+    deletedFirst ? "first" : "last"
+  } on the storage`, async ({ browser }) => {
+    const f = former("gist");
+    const remote: Remote = { calls: [], content: f.remote };
+    const github = fakeGithub();
+    const moved = async (without: boolean) => {
+      const page = await device(browser, without ? withoutCambodge(f) : f, remote);
+      await page.goto("./");
+      await expect(rows(page)).toHaveCount(without ? 2 : 3);
+      await expect.poll(() => hasToken(page)).toBe(false);
+      await serveGithub(page.context(), github);
+      await page.goto("./#/sync");
+      await page.getByRole("button", { name: "Set up your storage" }).click();
+      return page;
+    };
+    const first = await moved(deletedFirst);
+    await connectGithub(first);
+    await expectConnected(first);
+    const code = await copySetupCode(first);
+    const second = await moved(!deletedFirst);
+    await enterSetupCode(second, code);
+    await expectConnected(second);
+    // One that never had the former sync.
+    const third = await newDevice(browser, (context) => serveGithub(context, github));
+    await third.goto("./#/sync");
+    await third.getByRole("button", { name: "Set up your storage" }).click();
+    await enterSetupCode(third, code);
+    await expectConnected(third);
+    await syncNow(first);
+    await syncNow(second);
+    for (const page of [first, second, third]) {
+      await page.goto("./#/");
+      await expect(rows(page)).toHaveCount(2);
+      expect((await names(page)).filter(Boolean)).toEqual(["Holybelly", "Le Syndicat"]);
+    }
+    await Promise.all([first, second, third].map((page) => page.context().close()));
+  });
+}
+
+test("the tabs still on the version before are told to stop sending", async ({ browser }) => {
+  const f = former("gist");
+  const remote: Remote = { calls: [], content: f.remote, fail: "offline" };
+  const page = await device(browser, f, remote);
+  const old = await page.context().newPage();
+  await old.goto("./robots.txt");
+  const heard = () => old.evaluate(() => (window as unknown as { heard: unknown[] }).heard);
+  await old.evaluate(() => {
+    const heard: unknown[] = [];
+    Object.assign(window, { heard });
+    new BroadcastChannel("spots-link").addEventListener("message", (e) => heard.push(e.data));
+  });
+  await page.goto("./");
+  await expect(rows(page)).toHaveCount(2);
+  // At once, whether the file can be read or not.
+  await expect.poll(heard).toContain("unlinked");
+  await page.context().close();
+});
+
+for (const inFlight of [true, false]) {
+  test(`erasing everything also ends a former sync ${
+    inFlight ? "being read" : "not read yet"
+  }`, async ({ browser }) => {
+    const f = former("gist");
+    let answer = () => {};
+    const remote: Remote = {
+      calls: [],
+      content: f.remote,
+      ...(inFlight
+        ? {
+            hold: new Promise<void>((resolve) => {
+              answer = resolve;
+            }),
+          }
+        : { fail: "offline" }),
+    };
+    const page = await device(browser, f, remote);
+    await page.goto("./#/menu");
+    await expect.poll(() => remote.calls.length).toBe(1);
+    await page.getByRole("button", { name: "Erase all data…" }).click();
+    await expect(page.getByText("The file of your former sync stays on GitHub")).toBeVisible();
+    await page.getByRole("button", { name: "Erase everything" }).click();
+    await expect(page.getByText("Notebook erased")).toBeVisible();
+    remote.fail = undefined;
+    answer();
+    await page.waitForTimeout(300);
+    expect((await names(page)).filter(Boolean)).toEqual([]);
+    expect(await hasToken(page)).toBe(false);
+    await page.goto("./");
+    await expect(page.getByRole("heading", { name: "Your notebook is empty" })).toBeVisible();
+    expect(remote.calls).toHaveLength(1);
+    await page.context().close();
+  });
+}
+
+/** The same file, with one place more whose position is damaged. */
+function damaged(content: string): string {
+  const file = JSON.parse(content);
+  file.doc.places.damaged = { id: "damaged", name: "Chez Damaged", lat: "north", updatedAt: 1 };
+  return JSON.stringify(file);
+}
+
+test("a former file read in part is no success: what it holds comes, and nothing is forgotten", async ({
+  browser,
+}) => {
+  const f = former("gist");
+  const remote: Remote = { calls: [], content: damaged(f.remote) };
+  const page = await device(browser, f, remote);
+  await page.goto("./");
+  await expect(page.getByText("A part of the file could not be read")).toBeVisible();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByText(MOVED)).toHaveCount(0);
+  expect(await hasToken(page)).toBe(true);
+  await page.context().close();
+});
+
+test("a backup read in part stays remembered", async ({ browser }) => {
+  const f = former("s3");
+  const remote: Remote = { calls: [], content: damaged(f.remote) };
+  const page = await device(browser, f, remote);
+  await page.goto("./#/import");
+  await page.getByRole("button", { name: "Bring back the copy" }).click();
+  await expect(page.getByRole("alert")).toContainText("A part of the copy could not be read");
+  expect(await names(page)).toContain("Le Petit Cambodge");
+  expect(await page.evaluate(() => localStorage.getItem("spots:s3") !== null)).toBe(true);
+  await page.context().close();
 });
 
 for (const [name, title, call] of [

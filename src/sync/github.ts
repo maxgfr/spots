@@ -14,7 +14,9 @@ export type GitHubErrorCode =
   | "network"
   | "server"
   /** The file is not a spots notebook. */
-  | "not-a-backup";
+  | "not-a-backup"
+  /** Some of what the file holds could not be read. The rest was. */
+  | "incomplete";
 
 export class GitHubError extends Error {
   constructor(

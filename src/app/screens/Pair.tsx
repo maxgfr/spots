@@ -9,7 +9,13 @@ import { useEffect, useState } from "preact/hooks";
 import { fmt, l, tr } from "../../i18n";
 import { readFrom } from "../../sync/former";
 import { GitHubError } from "../../sync/github";
-import { isCode, openPairing, PairError, type PairErrorCode } from "../../sync/pair";
+import {
+  type FormerAccess,
+  isCode,
+  openPairing,
+  PairError,
+  type PairErrorCode,
+} from "../../sync/pair";
 import { saveRepoTarget } from "../../sync/repoBackup";
 import { sync, syncStatus } from "../../sync/switch";
 import { Icon } from "../../ui/icons";
@@ -72,11 +78,15 @@ export function Pair({ payload }: { payload: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** From a device with an old version, while this one syncs: asked before anything is read. */
+  const [former, setFormer] = useState<FormerAccess | null>(null);
   useEffect(() => {
     requestSnap("full");
   }, []);
 
   const linked = sync.isSetUp();
+
+  const who = syncStatus.value?.storage || tr(l("your storage", "ton stockage"));
 
   const submit = async (e: Event) => {
     e.preventDefault();
@@ -84,22 +94,25 @@ export function Pair({ payload }: { payload: string }) {
     setBusy(true);
     setError(null);
     try {
-      const access = await openPairing(payload, code, Date.now());
+      const access = former ?? (await openPairing(payload, code, Date.now()));
       if ("setup" in access) {
         const done = await connect(access.setup);
         if (done) toast(tr(l("Linked: your places are here", "Connecté : tes lieux sont là")));
         return go({ name: done ? "home" : "sync" }, { replace: true });
       }
+      if (linked && !former) return setFormer(access);
       await readFrom(access);
       // Its places are here: a backup that cannot be remembered does not undo that.
       if (access.backup) await saveRepoTarget(access.backup).catch(() => false);
       toast(
-        tr(
-          l(
-            "Your places are here. That device has an old version: set up sync again",
-            "Tes lieux sont là. L'autre appareil a une ancienne version : configure la sync à nouveau",
-          ),
-        ),
+        linked
+          ? tr(l("Its places are here", "Ses lieux sont là"))
+          : tr(
+              l(
+                "Your places are here. That device has an old version: set up sync again",
+                "Tes lieux sont là. L'autre appareil a une ancienne version : configure la sync à nouveau",
+              ),
+            ),
       );
       go({ name: "sync" }, { replace: true });
     } catch (err) {
@@ -115,6 +128,64 @@ export function Pair({ payload }: { payload: string }) {
         title={tr(l("Link this device", "Connecter cet appareil"))}
         onBack={() => go({ name: "home" }, { replace: true })}
       />
+      {former ? (
+        <div class="notice stack" role="status" style={{ gap: "10px" }}>
+          <strong>
+            {tr(l("That device has an old version", "L'autre appareil a une ancienne version"))}
+          </strong>
+          <p style={{ margin: 0 }}>
+            {fmt(
+              l(
+                "It cannot share your storage until it is updated. What can be done here is to bring in a copy of its places, once: they join those of this device, and go to {who} too. To keep them out of it, cancel, and disconnect this device first.",
+                "Il ne peut pas partager ton stockage avant d'être mis à jour. Tu peux en revanche récupérer ici une copie de ses lieux, une fois : ils rejoignent ceux de cet appareil, et vont aussi sur {who}. Pour les en garder à l'écart, annule, et déconnecte d'abord cet appareil.",
+              ),
+              { who },
+            )}
+          </p>
+        </div>
+      ) : (
+        <Code linked={linked} who={who} code={code} onCode={setCode} />
+      )}
+      {error && (
+        <p class="error" role="alert" style={{ margin: 0 }}>
+          {error}
+        </p>
+      )}
+      <button type="submit" class="btn primary block" disabled={busy || !isCode(code)}>
+        <Icon name={busy ? "spinner" : "link"} size={18} {...(busy ? { class: "spin" } : {})} />
+        {former
+          ? tr(l("Bring in its places", "Récupérer ses lieux"))
+          : linked
+            ? tr(l("Continue", "Continuer"))
+            : tr(l("Link this device", "Connecter cet appareil"))}
+      </button>
+      {former && (
+        <button
+          type="button"
+          class="btn block"
+          disabled={busy}
+          onClick={() => go({ name: "sync" }, { replace: true })}
+        >
+          {tr(l("Cancel", "Annuler"))}
+        </button>
+      )}
+    </form>
+  );
+}
+
+function Code({
+  linked,
+  who,
+  code,
+  onCode,
+}: {
+  linked: boolean;
+  who: string;
+  code: string;
+  onCode: (code: string) => void;
+}) {
+  return (
+    <>
       <p class="muted" style={{ margin: 0 }}>
         {tr(
           l(
@@ -130,7 +201,7 @@ export function Pair({ payload }: { payload: string }) {
               "This device already syncs with {who}. Linking it replaces that connection; the places on this device are kept.",
               "Cet appareil se synchronise déjà avec {who}. Le connecter remplace cette connexion ; les lieux de cet appareil sont gardés.",
             ),
-            { who: syncStatus.value?.storage ?? tr(l("a storage", "un stockage")) },
+            { who },
           )}
         </div>
       )}
@@ -142,21 +213,10 @@ export function Pair({ payload }: { payload: string }) {
           autoCapitalize="characters"
           spellcheck={false}
           value={code}
-          onInput={(e) => setCode(e.currentTarget.value)}
+          onInput={(e) => onCode(e.currentTarget.value)}
           placeholder="XXXX-XXXX"
         />
       </label>
-      {error && (
-        <p class="error" role="alert" style={{ margin: 0 }}>
-          {error}
-        </p>
-      )}
-      <button type="submit" class="btn primary block" disabled={busy || !isCode(code)}>
-        <Icon name={busy ? "spinner" : "link"} size={18} {...(busy ? { class: "spin" } : {})} />
-        {linked
-          ? tr(l("Replace the link", "Remplacer la connexion"))
-          : tr(l("Link this device", "Connecter cet appareil"))}
-      </button>
-    </form>
+    </>
   );
 }
